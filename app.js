@@ -255,7 +255,7 @@ const STEPS = [
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
   card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
-['⚙️ Opzioni', () => [swapCard(), shareAppCard(), sfondoCard(), backupCard(), deleteCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
+['⚙️ Opzioni', () => [card('❓ Guida', el('a', { class: 'btn', href: 'guida.html' }, 'Apri la guida')), swapCard(), shareAppCard(), sfondoCard(), backupCard(), deleteCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
 ];
 function render(top) {
   const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));

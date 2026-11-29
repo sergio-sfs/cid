@@ -10,7 +10,7 @@
 :root[data-tema=scuro] #bg{filter:brightness(.35)}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;font:16px -apple-system,sans-serif;background:var(--bg);color:var(--fg);padding-bottom:90px}
 header{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:env(safe-area-inset-top)}nav{display:flex;overflow-x:auto;gap:6px;padding:4px 8px 8px}
-#ver{font-size:12px;color:var(--mut);text-align:center;padding-top:4px}#bg{position:fixed;inset:0;z-index:-1;background:center/cover no-repeat}
+header>div:first-child{font-size:12px;color:var(--mut);text-align:center;padding-top:4px}#help,a.btn{color:var(--acc);text-decoration:none}#bg{position:fixed;inset:0;z-index:-1;background:center/cover no-repeat}
 .sw{height:54px;color:#fff;text-shadow:0 1px 3px #000}
 nav button{white-space:nowrap}main{padding:0 12px;max-width:640px;margin:auto}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;padding:11px 14px;display:inline-block;text-align:center}
@@ -24,7 +24,7 @@ canvas{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px
 small{color:var(--mut)}input.miss,textarea.miss{border:2px solid #e53935;background:#e5393522}input.scad,input.miss.scad{border:2px solid #fb8c00;background:#fb8c0033}.manca.scad{border:2px solid #fb8c00;background:#fb8c0022;color:var(--fg)}.lock{display:block;width:calc(100% - 16px);margin:0 8px 6px;font-size:13px;padding:7px;border:2px solid #fb8c00}.manca{display:block;width:100%;text-align:left;margin:4px 0;border-color:#e53935;font-size:14px;padding:7px 10px}footer{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}footer button{flex:1}
 #qr svg,#qr img{width:100%;height:auto;background:#fff}summary{font-weight:600;padding:4px 0}
 </style></head><body>
-<div id="bg"></div><header><div id="ver"></div><nav id="nav"></nav><div id="lock"></div></header><main id="main"></main>
+<div id="bg"></div><header><div><span id="ver"></span> · <a href="guida.html" id="help">❓ Guida</a></div><nav id="nav"></nav><div id="lock"></div></header><main id="main"></main>
 <footer><button id="prev">‹ Indietro</button><button id="next" class="pri">Avanti ›</button></footer>
 <script src="vendor/pdf-lib.min.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/jsQR.js"></script>
 <script src="vendor/zxing.js"></script><script src="vendor/ocr/tesseract.min.js"></script>
