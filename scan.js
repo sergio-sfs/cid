@@ -32,11 +32,27 @@ function veicolo(lines) {
   if (!marca) for (const l of lines) { const b = MARCHE.find(b => new RegExp(`(?:^|[^A-Z])${b}(?![A-Z])`).test(l)); if (b) { marca = b; break; } }
   return [marca, modello && !marca?.includes(modello) ? modello : ''].filter(Boolean).join(' ') || undefined;
 }
+// marca/modello, carta verde e agenzia dai documenti assicurativi
+function extraAssicurazione(U, r) {
+  const righe = U.split('\n').map(s => s.trim()).filter(Boolean), pulisci = s => s.replace(/\s+(TIPO CA|KW\b|CILINDRA|SISTEMA|N\. ?RUOTE).*$/, '').replace(/\s+/g, ' ').replace(/^[^A-Z0-9]+|[^A-Z0-9)]+$/g, '').trim();
+  const i = righe.findIndex(l => /MARCA ?[\/|I] ?MODELLO/.test(l));
+  if (i >= 0) { let v = pulisci(righe[i].replace(/.*MODELLO\s*:?/, '')); const next = righe[i + 1] || '';
+    if (v && next && !/:|^(TARGA|USO|KW|CILINDR)/.test(next.split(/ {2,}/)[0])) v += ' ' + pulisci(next.split(/ {2,}/)[0]); if (v) r.marca = v.slice(0, 50); }
+  if (!r.marca) for (const l of righe) { const m = l.match(new RegExp(`(?:^| {2,}|^[A-Z] )((?:${MARCHE.filter(b => b.length > 2).join('|')}) [A-Z0-9].*)`)); if (m) { r.marca = pulisci(m[1].split(/ {3,}/)[0]).slice(0, 50); break; } }
+  const verde = U.match(/(?:^|[^A-Z0-9])([I1L|] ?\/ ?\d{2}(?: ?\/ ?\d+){2,})/); if (verde) r.cartaverde = verde[1].replace(/ /g, '').replace(/^[1L|]/, 'I');
+  const a = righe.findIndex(l => /LA (MIA|TUA) AGENZIA/.test(l));
+  if (a >= 0) { const blocco = righe.slice(a, a + 8).join('\n'), nome = righe[a + 1]?.split(/ {2,}/)[0]; if (nome && !/:/.test(nome)) r.ag_nome = nome;
+    r.ag_indirizzo = blocco.match(/INDIRIZZO\s*:\s*(.+?)(?: {3,}|$)/m)?.[1].replace(/\s+/g, ' '); }
+  r.ag_tel = U.match(/(?:TELEFONO|RECAPITO TELEFONICO)\s*:?\s*(\d[\d\/ .]{6,}\d)/)?.[1];
+  if (!r.cognome) { const n = U.match(/(?:^|\n)\s*CONTRAENTE\b[^\n]*\n\s*([A-Z']{2,}(?: [A-Z']{2,}){1,3})(?= {2,}|\n|$)/)?.[1];
+    if (n && !/VEICOLO|DOMICILIO|CODICE/.test(n)) { const [c, ...resto] = n.split(' '); r.cognome = c; r.nome = resto.join(' '); } }
+  return r;
+}
 // certificato di assicurazione: contraente, polizza, periodo
 function certificato(U) {
   const r = {}, cells = U.split(/\n|\t| {2,}/).map(s => s.replace(/\s+(TIPO VEICOLO|AUTOVETTURA|AUTOCARRO|TARGA|CODICE|COD\.|[A-Z]{6}\d{2}[A-Z]).*$/, '').trim()).filter(Boolean), flat = U.replace(/\s+/g, ' ');
-  r.compagnia = COMP.find(c => flat.includes(c.toUpperCase()));
-  r.polizza = flat.match(/\b\d{1,3}\/\d{6,12}\b/)?.[0] || U.match(/POLIZZA[ \t]*(?:N[.°RO]*)?[ \t]*[:.]?[ \t]*([A-Z0-9\/\-]*\d[A-Z0-9\/\-]{3,})/)?.[1];
+  r.compagnia = COMP.find(c => new RegExp(`(?:^|[^A-Z])${c.toUpperCase()}(?![A-Z])`).test(flat));
+  r.polizza = flat.match(/\b\d{1,3}\/\d{8,12}\b/)?.[0] || U.match(/POLIZZA[ \t]*(?:N[.°RO]*)?[ \t]*[:.]?[ \t]*([A-Z0-9\/\-]*\d[A-Z0-9\/\-]{3,})/)?.[1];
   const D = '(\\d{2})\\D{1,3}(\\d{2})\\D{1,3}(20\\d{2})';
   const card = flat.match(/\b(\d{2}) (\d{2}) (20\d{2}) (\d{2}) (\d{2}) (20\d{2})\b/);
   const per = card || flat.match(new RegExp('(?:PERIODO|DALLE ORE|VALID)[^]{0,160}?' + D + '[^]{0,60}?' + D));
@@ -77,11 +93,13 @@ function parse(type, text) {
     r.c_cf = cf;
     const a = lines.findIndex(l => /RESIDENZA|RESIDENCE/.test(l));
     if (a >= 0 && lines[a + 1] && !/<|CODICE|FISCAL/.test(lines[a + 1])) r.c_indirizzo = lines[a + 1];
+    const via = U.match(/\b(?:VIA|VIALE|PIAZZA|CORSO|LARGO|VICOLO|STRADA|LOCALIT[AÀ])\b[^\n<]{3,60}?\([A-Z]{2}\)/);
+    if (via) r.c_indirizzo = via[0];
   } else if (type === 'libretto') {
     r.targa = U.match(/\b[A-HJ-NPR-TV-Z]{2} ?\d{3} ?[A-HJ-NPR-TV-Z]{2}\b/)?.[0].replace(/ /g, '');
     r.marca = veicolo(lines); r.statoimm = 'ITALIA';
-  } else if (type === 'assicurazione') {
-    Object.assign(r, certificato(U));
+  } else if (type === 'assicurazione' || type === 'quietanza') {
+    Object.assign(r, extraAssicurazione(U, certificato(U)));
   } else { r.c_cf = cf; }
   for (const k in r) if (!r[k]) delete r[k];
   return r;

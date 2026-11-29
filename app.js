@@ -40,8 +40,8 @@ function gps(status) {
   }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
-const ATTESI = { patente: ['c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'], cie: ['c_cognome','c_nome','c_nascita','c_cf'], tessera: ['c_cf'], libretto: ['marca','targa','statoimm'], assicurazione: ['cognome','nome','cf','indirizzo','cap','targa','compagnia','polizza','valido_dal','valido_al'] };
-const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Assicurazione']];
+const ATTESI = { patente: ['c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'], cie: ['c_cognome','c_nome','c_nascita','c_cf','c_indirizzo'], tessera: ['c_cf'], libretto: ['marca','targa','statoimm'], assicurazione: ['cognome','nome','cf','indirizzo','cap','marca','targa','compagnia','polizza','cartaverde','valido_dal','valido_al','ag_nome','ag_indirizzo','ag_tel'], quietanza: ['cognome','nome','cf','indirizzo','cap','marca','targa','compagnia','polizza','cartaverde','valido_dal','valido_al','ag_nome','ag_indirizzo','ag_tel'] };
+const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Certificato assicurazione'],['quietanza','Quietanza / polizza']];
 const scanStatus = {};
 let busy = 0;
 function scanner(v) {
