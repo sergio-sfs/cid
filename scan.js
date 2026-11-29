@@ -104,6 +104,8 @@ function parse(type, text) {
     Object.assign(r, extraAssicurazione(U, certificato(senzaAgenzia)));
     const stretto = s => (s || '').replace(/\d{5}|[^A-Z0-9]/g, '').slice(0, 14);
     if (r.indirizzo && r.ag_indirizzo && stretto(r.indirizzo) === stretto(r.ag_indirizzo)) { delete r.indirizzo; delete r.cap; }
+    // la quietanza riporta solo l'indirizzo dell'agenzia: mai usarlo per il cliente
+    if (type === 'quietanza' || /QUIETANZA|LA (?:MIA|TUA) AGENZIA/.test(U)) { delete r.indirizzo; delete r.cap; }
   } else { r.c_cf = cf; }
   for (const k in r) if (!r[k]) delete r[k];
   return r;

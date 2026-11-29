@@ -93,7 +93,7 @@ function scanner(v) {
         Object.assign(doc, { values, text: texts.join('\n\n') });
         for (const [k, val] of Object.entries(values)) { found++; if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; filled++; } }
         const extra = completa(v); filled += extra; if (filled) changed();
-        await saveDocs();
+        await saveDocs(); riparaEAvvisa();
       }
       say(found ? `Allegato salvato. Letti ${found} dati, inseriti ${filled} nei campi vuoti. Controllali.` : 'Allegato salvato. Nessun dato letto automaticamente.');
     } catch (e) { say((saved ? 'Allegato salvato, ma errore di lettura: ' : 'Allegato non caricato: ') + (e.message || e)); }
@@ -163,6 +163,26 @@ const scadenze = () => ['A','B'].flatMap(v => Object.entries(SCADENZE).filter(([
 // l'indirizzo dell'agenzia di norma non coincide con quello del cliente
 const normInd = s => (s || '').toUpperCase().replace(/\b\d{5}\b/g, '').replace(/[^A-Z0-9]/g, '').replace(/N(?=\d)/g, '').replace(/(CO)+$/, '');
 const indirizziUguali = () => ['A','B'].filter(v => { const ag = normInd(S.d[v + '_ag_indirizzo']); return ag.length > 6 && ['indirizzo','c_indirizzo'].some(k => { const o = normInd(S.d[v + '_' + k]); return o.length > 6 && (o.startsWith(ag) || ag.startsWith(o)); }); });
+
+// corregge i dati già inseriti: tiene l'indirizzo giusto e libera quello copiato per errore
+function riparaIndirizzi() {
+  const note = [], uguale = (x, y) => { const a = normInd(x), b = normInd(y); return a.length > 6 && b.length > 6 && (a.startsWith(b) || b.startsWith(a)); };
+  for (const v of indirizziUguali()) {
+    const ag = S.d[v + '_ag_indirizzo'], miei = docs.filter(d => d.v === v).map(d => d.type === 'cie' ? { indirizzo: Scan.parse('cie', d.text || '').c_indirizzo || d.values.c_indirizzo } : d.type === 'assicurazione' ? Scan.parse(d.type, d.text || '') : {}).filter(r => r.indirizzo);
+    const diverso = miei.find(r => !uguale(r.indirizzo, ag));
+    if (!diverso && miei.length) { // i documenti del cliente confermano l'indirizzo: è sbagliato quello dell'agenzia
+      delete S.d[v + '_ag_indirizzo']; delete S.d[v + '_ag_indirizzo2']; delete S.d[v + '_ag_stato']; note.push(`${v}: svuotato l’indirizzo dell’agenzia, uguale a quello del cliente.`); continue; }
+    for (const k of ['indirizzo', 'c_indirizzo']) if (uguale(S.d[v + '_' + k], ag)) {
+      delete S.d[v + '_' + k]; delete S.d[v + '_' + k + '2']; if (k === 'indirizzo') delete S.d[v + '_cap'];
+      if (diverso) { S.d[v + '_' + k] = diverso.indirizzo; if (k === 'indirizzo' && diverso.cap) S.d[v + '_cap'] = diverso.cap; }
+    }
+    note.push(diverso ? `${v}: indirizzo del cliente corretto in “${diverso.indirizzo}”.` : `${v}: tolto dal cliente l’indirizzo dell’agenzia. Carica la carta d’identità (retro) o scrivilo.`);
+  }
+  // le vecchie letture della quietanza non devono più proporre quell'indirizzo
+  for (const d of docs) if (d.type === 'quietanza' && (d.values.indirizzo || d.values.cap)) { delete d.values.indirizzo; delete d.values.cap; saveDocs(); }
+  return note;
+}
+function riparaEAvvisa() { const note = riparaIndirizzi(); if (!note.length) return; changed(); render(); setTimeout(() => alert(note.join('\n') + '\nControlla e poi salva il profilo.')); }
 
 /* dati obbligatori */
 const REQ_V = ['cognome','nome','cf','indirizzo','marca','targa','compagnia','polizza','valido_dal','valido_al','c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'];
@@ -242,7 +262,7 @@ const STEPS = [
   card('Testimoni', field('testimoni1', 'Cognome, nome, indirizzo, telefono'), field('testimoni2', 'Altro testimone'))]; }],
 ['Veicolo A', () => [card('I miei dati', el('small', {}, 'Compilali con calma, poi salvali: restano solo su questo telefono.'), el('div', { class: 'row' },
   el('button', { class: 'pri', onclick: () => { store.set('cid-profilo', Object.fromEntries(Object.entries(pick('A')).map(([k, v]) => ['A_' + k, v]))); alert('Profilo salvato'); } }, '💾 Salva profilo'),
-  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), swapCard(), scanner('A'), vehicleFile('A'), summary('A'), ...vehicle('A'),
+  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); riparaEAvvisa(); } }, 'Ricarica'))), swapCard(), scanner('A'), vehicleFile('A'), summary('A'), ...vehicle('A'),
   (() => { const box = el('div', { id: 'qr' }); return card('Passa i miei dati con QR', el('button', { onclick: () => { try { qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s)); const q = qrcode(0, 'L'); q.addData(JSON.stringify({ cid: 1, v: pick('A') })); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); } catch { box.textContent = 'Troppi dati per un QR'; } } }, 'Mostra il mio QR'), box); })()]],
 ['Veicolo B', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), vehicleFile('B'), summary('B'), ...vehicle('B')]],
 ['Circostanze', () => [card('12. Circostanze', el('div', { class: 'circ' }, el('b', {}, 'A'), el('span'), el('b', {}, 'B')), ...CIRC.map((t, i) => el('div', { class: 'circ' }, toggle('A_circ' + (i + 1), String(i + 1)), el('span', {}, t), toggle('B_circ' + (i + 1), String(i + 1)))))]],
@@ -283,7 +303,7 @@ blocca();
 try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
 { const prima = JSON.stringify(S.d); completa('A'); completa('B'); stati(); if (prima !== JSON.stringify(S.d)) { changed(); render(); } }
-loadDocs().then(() => render());
+loadDocs().then(() => { render(); riparaEAvvisa(); });
 // aggiornamento automatico: ricarica appena la nuova versione è pronta
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, update = reg => reg?.update().catch(() => {});
