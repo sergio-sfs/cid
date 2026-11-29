@@ -1,10 +1,11 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.1.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.2.0'; // aggiornare insieme a V in sw.js
 const SFONDI = { Standard: '', Blu: 'linear-gradient(160deg,#0d47a1,#64b5f6)', Verde: 'linear-gradient(160deg,#1b5e20,#81c784)', Tramonto: 'linear-gradient(160deg,#6a1b9a,#ff8a65)', Grafite: 'linear-gradient(160deg,#111,#555)' };
-function applySfondo() { const v = store.get('cid-sfondo') || ''; document.querySelector('#bg').style.backgroundImage = v.startsWith('data:image/') ? `url("${v}")` : (SFONDI[v] || ''); }
+function applySfondo() { document.documentElement.dataset.tema = store.get('cid-tema') || 'auto'; const v = store.get('cid-sfondo') || ''; document.querySelector('#bg').style.backgroundImage = v.startsWith('data:image/') ? `url("${v}")` : (SFONDI[v] || ''); }
 function sfondoCard() {
   const pickBg = v => { store.set('cid-sfondo', v); applySfondo(); };
-  return card('🖼️ Sfondo', el('div', { class: 'row' }, ...Object.entries(SFONDI).map(([n, g]) => el('button', { class: 'sw', style: g ? 'background:' + g : 'color:var(--fg);text-shadow:none', onclick: () => pickBg(g ? n : '') }, n))),
+  const tema = store.get('cid-tema') || 'auto';
+  return card('🖼️ Aspetto', el('label', {}, 'Tema di schede, barre e campi'), el('div', { class: 'row' }, ...[['auto','Automatico'],['chiaro','☀️ Chiaro'],['scuro','🌙 Scuro']].map(([k, l]) => el('button', { class: k === tema ? 'on' : '', onclick: () => { store.set('cid-tema', k); applySfondo(); render(); } }, l))), el('label', {}, 'Sfondo'), el('div', { class: 'row' }, ...Object.entries(SFONDI).map(([n, g]) => el('button', { class: 'sw', style: g ? 'background:' + g : 'color:var(--fg);text-shadow:none', onclick: () => pickBg(g ? n : '') }, n))),
     el('div', { class: 'row' }, fileBtn('📷 Scegli una tua foto', async f => { try { const url = URL.createObjectURL(f), i = new Image(); i.src = url; await i.decode(); const s = Math.min(1, 1200 / Math.max(i.width, i.height)), c = el('canvas', { width: Math.round(i.width * s), height: Math.round(i.height * s) });
       c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); pickBg(c.toDataURL('image/jpeg', .75)); } catch { alert('Immagine non leggibile'); } })));
 }
@@ -28,19 +29,19 @@ function parseBackup(text) {
   if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
   s.sketch.used = !!k.used;
-  return { incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '' };
+  return { incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
 }
 function backupCard() {
   const out = el('div');
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
   input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
     try { const b = parseBackup(await f.text()); if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
-      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); applySfondo(); render(); alert('Dati ripristinati');
+      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); applySfondo(); render(); alert('Dati ripristinati');
     } catch (e) { alert('Ripristino non riuscito: ' + e.message); } };
   return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
     el('div', { class: 'row' }, el('button', { class: 'pri', onclick: () => {
       const d = new Date(), stamp = d.toLocaleDateString('sv') + '_' + d.toTimeString().slice(0, 5).replace(':', '');
-      const json = JSON.stringify({ app: 'cid', versione: APP_VERSION, salvato: d.toISOString(), incidente: S, profilo: store.get('cid-profilo'), sfondo: store.get('cid-sfondo') || '' });
+      const json = JSON.stringify({ app: 'cid', versione: APP_VERSION, salvato: d.toISOString(), incidente: S, profilo: store.get('cid-profilo'), sfondo: store.get('cid-sfondo') || '', tema: store.get('cid-tema') || 'auto' });
       out.replaceChildren(fileActions(new File([json], `CID_backup_${stamp}.json`, { type: 'application/json' })));
     } }, 'Crea backup'), el('label', { class: 'btn' }, 'Ripristina da file', input)), out);
 }
