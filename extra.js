@@ -1,10 +1,21 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.9.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.10.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
   o.onsuccess = () => { const t = o.result.transaction('kv', mode), r = fn(t.objectStore('kv')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onabort = () => { o.result.close(); ko(t.error); }; }; });
-const loadDocs = async () => { try { const saved = (await idb('readonly', s => s.get('docs'))) || []; docs = [...saved, ...docs.filter(d => !saved.some(x => x.id === d.id))]; } catch (e) { console.warn(e); } };
+// stesso documento e stesso lato (fronte+retro sostituisce anche i singoli, e viceversa)
+const sostituito = (old, nuovo) => old.v === nuovo.v && old.type === nuovo.type && (!old.lato || old.lato === nuovo.lato || old.lato === 'completo' || nuovo.lato === 'completo');
+// riunisce le vecchie schede, una per pagina, ed elimina i doppioni
+function compatta(list) {
+  let out = [];
+  for (const d of list) { const prev = out[out.length - 1];
+    if (d.pagina > 1 && prev && prev.v === d.v && prev.type === d.type && prev.lato === d.lato) { prev.altre = [...(prev.altre || []), d.img]; prev.testi = [...(prev.testi || [prev.testo || '']), d.testo || '']; prev.values = { ...d.values, ...prev.values }; continue; }
+    out = [...out.filter(o => !sostituito(o, d)), { ...d, pagina: 0 }];
+  }
+  return out;
+}
+const loadDocs = async () => { try { const saved = (await idb('readonly', s => s.get('docs'))) || []; docs = compatta([...saved, ...docs.filter(d => !saved.some(x => x.id === d.id))]); if (docs.length !== saved.length) await saveDocs(); } catch (e) { console.warn(e); } };
 const saveDocs = async () => { try { await idb('readwrite', s => s.put(docs, 'docs')); } catch { alert('Foto non salvata in memoria: sparirà chiudendo l’app'); } };
 const SFONDI = { Standard: '', Blu: 'linear-gradient(160deg,#0d47a1,#64b5f6)', Verde: 'linear-gradient(160deg,#1b5e20,#81c784)', Tramonto: 'linear-gradient(160deg,#6a1b9a,#ff8a65)', Grafite: 'linear-gradient(160deg,#111,#555)' };
 function applySfondo() { document.documentElement.dataset.tema = store.get('cid-tema') || 'auto'; const v = store.get('cid-sfondo') || ''; document.querySelector('#bg').style.backgroundImage = v.startsWith('data:image/') ? `url("${v}")` : (SFONDI[v] || ''); }
@@ -69,8 +80,8 @@ function parseBackup(text) {
   if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
   s.sketch.used = !!k.used;
-  const documenti = (Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
-    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || ''), testo: String(d.testo || '') }));
+  const documenti = compatta((Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
+    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || ''), testo: String(d.testo || ''), altre: (Array.isArray(d.altre) ? d.altre : []).filter(x => typeof x === 'string' && x.startsWith('data:image/jpeg;base64,')), testi: (Array.isArray(d.testi) ? d.testi : []).map(String) })));
   return { documenti, incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
 }
 function backupCard() {

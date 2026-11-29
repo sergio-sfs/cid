@@ -52,17 +52,22 @@ function scanner(v) {
     try {
       say('Carico l’allegato…');
       const pages = await toImages(file);
-      for (const [n, page] of pages.entries()) {
-        const doc = { id: Date.now() + n, v, type, lato, pagina: pages.length > 1 ? n + 1 : 0, img: (await Scan.load(page, 2200)).toDataURL('image/jpeg', .82), values: {}, text: '', testo: page.testo || '' };
-        docs.push(doc); await saveDocs(); saved++; render();
-        if (type === 'patente' && lato === 'retro') continue;
-        say(`Allegato salvato. Lettura ${n + 1}/${pages.length}…`);
-        const r = await Scan.read(type, page, p => say(`Lettura ${n + 1}/${pages.length}: ${Math.round(p * 100)}%`));
-        if (!docs.includes(doc)) return say('');
-        Object.assign(doc, { values: r.values, text: r.text });
-        let added = 0; for (const [k, val] of Object.entries(r.values)) { found++; if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; added++; } }
-        added += completa(v);
-        if (added) { filled += added; changed(); }
+      // un solo allegato per documento (tutte le pagine insieme)
+      const imgs = [];
+      for (const page of pages) imgs.push((await Scan.load(page, 2200)).toDataURL('image/jpeg', .82));
+      const doc = { id: Date.now(), v, type, lato, img: imgs[0], altre: imgs.slice(1), testi: pages.map(p => p.testo || ''), values: {}, text: '' };
+      docs = [...docs.filter(d => !sostituito(d, doc)), doc]; await saveDocs(); saved++; render();
+      if (!(type === 'patente' && lato === 'retro')) {
+        const values = {}, texts = [];
+        for (const [n, page] of pages.entries()) {
+          say(`Allegato salvato. Lettura ${n + 1}/${pages.length}…`);
+          const r = await Scan.read(type, page, p => say(`Lettura ${n + 1}/${pages.length}: ${Math.round(p * 100)}%`));
+          if (!docs.includes(doc)) return say('');
+          for (const k in r.values) values[k] ??= r.values[k]; texts.push(r.text);
+        }
+        Object.assign(doc, { values, text: texts.join('\n\n') });
+        for (const [k, val] of Object.entries(values)) { found++; if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; filled++; } }
+        const extra = completa(v); filled += extra; if (filled) changed();
         await saveDocs();
       }
       say(found ? `Allegato salvato. Letti ${found} dati, inseriti ${filled} nei campi vuoti. Controllali.` : 'Allegato salvato. Nessun dato letto automaticamente.');
@@ -71,16 +76,20 @@ function scanner(v) {
     render();
   };
   const reread = async d => { busy++;
-    try { say('Rilettura…'); const blob = await (await fetch(d.img)).blob(); blob.testo = d.testo; const r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`));
+    try { say('Rilettura…'); const values = {}, texts = [];
+      for (const [i, img] of [d.img, ...(d.altre || [])].entries()) { const blob = await (await fetch(img)).blob(); blob.testo = d.testi?.[i] ?? d.testo;
+        const r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`)); for (const k in r.values) values[k] ??= r.values[k]; texts.push(r.text); }
+      const r = { values, text: texts.join('\n\n') };
       const old = d.values; d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) { const key = v + '_' + k; if (S.d[key] !== val && (!S.d[key] || S.d[key] === old[k])) { S.d[key] = val; n++; } }
       n += completa(v);
       if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`);
     } catch (e) { say('Errore di lettura: ' + (e.message || e)); } finally { busy--; } render(); };
+  const shown = new Set();
   const list = docs.filter(d => d.v === v).map(d => {
-    const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + (d.lato === 'completo' ? 'fronte+retro' : d.lato) : '') + (d.pagina ? ' p.' + d.pagina : '');
-    const rows = [...new Set([...(ATTESI[d.type] || []), ...Object.keys(d.values)])].flatMap(k => { const read = d.values[k], key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
+    const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + (d.lato === 'completo' ? 'fronte+retro' : d.lato) : '') + (d.altre?.length ? ` (${d.altre.length + 1} pagine)` : '');
+    const rows = [...new Set([...(ATTESI[d.type] || []), ...Object.keys(d.values)])].flatMap(k => { const read = d.values[k], key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label || shown.has(k)) return []; shown.add(k);
       return [field(key, label), read && S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
-    return el('details', { open: '' }, el('summary', {}, name), el('img', { src: d.img, alt: name, style: 'width:100%;border-radius:8px' }), ...rows,
+    return el('details', { open: '' }, el('summary', {}, name), ...[d.img, ...(d.altre || [])].map((src, i) => el('img', { src, alt: i ? `${name} pagina ${i + 1}` : name, style: 'width:100%;border-radius:8px' })), ...rows,
       d.text ? el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, d.text)) : null,
       el('button', { onclick: () => reread(d) }, '🔄 Rileggi'),
       el('button', { onclick: async () => { if (!confirm('Eliminare l’allegato? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina allegato'));
