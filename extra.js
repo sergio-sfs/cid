@@ -1,0 +1,46 @@
+// Versione, sfondo, condivisione, backup JSON
+const APP_VERSION = '1.1.0'; // aggiornare insieme a V in sw.js
+const SFONDI = { Standard: '', Blu: 'linear-gradient(160deg,#0d47a1,#64b5f6)', Verde: 'linear-gradient(160deg,#1b5e20,#81c784)', Tramonto: 'linear-gradient(160deg,#6a1b9a,#ff8a65)', Grafite: 'linear-gradient(160deg,#111,#555)' };
+function applySfondo() { const v = store.get('cid-sfondo') || ''; document.querySelector('#bg').style.backgroundImage = v.startsWith('data:image/') ? `url("${v}")` : (SFONDI[v] || ''); }
+function sfondoCard() {
+  const pickBg = v => { store.set('cid-sfondo', v); applySfondo(); };
+  return card('🖼️ Sfondo', el('div', { class: 'row' }, ...Object.entries(SFONDI).map(([n, g]) => el('button', { class: 'sw', style: g ? 'background:' + g : 'color:var(--fg);text-shadow:none', onclick: () => pickBg(g ? n : '') }, n))),
+    el('div', { class: 'row' }, fileBtn('📷 Scegli una tua foto', async f => { try { const url = URL.createObjectURL(f), i = new Image(); i.src = url; await i.decode(); const s = Math.min(1, 1200 / Math.max(i.width, i.height)), c = el('canvas', { width: Math.round(i.width * s), height: Math.round(i.height * s) });
+      c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); pickBg(c.toDataURL('image/jpeg', .75)); } catch { alert('Immagine non leggibile'); } })));
+}
+// pulsanti di condivisione e scarico per un file già pronto
+function fileActions(f) {
+  const url = URL.createObjectURL(f), row = el('div', { class: 'row' });
+  if (navigator.canShare?.({ files: [f] })) row.append(el('button', { class: 'pri', onclick: () => navigator.share({ files: [f], title: f.name }).catch(e => { if (e.name !== 'AbortError') alert('Condivisione non riuscita: usa Scarica'); }) }, '📤 Condividi (WhatsApp, e-mail, altro)'));
+  else row.append(el('small', {}, 'Condivisione diretta non disponibile: scarica il file e allegalo.'));
+  row.append(el('a', { class: 'btn', href: url, download: f.name }, '⬇️ Scarica'));
+  return row;
+}
+const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+// accetta solo dati con la forma attesa
+function parseBackup(text) {
+  const j = JSON.parse(text); if (j?.app !== 'cid' || !isObj(j.incidente?.d)) throw new Error('non è un backup CID');
+  const strings = (o, ok = () => true) => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([, v]) => (typeof v === 'string' && ok(v)) || v === true));
+  const s = blank(), i = j.incidente, num = Number.isFinite, pt = p => Array.isArray(p) && num(p[0]) && num(p[1]);
+  s.d = strings(i.d); s.img = strings(i.img, v => v.startsWith?.('data:image/png;base64,'));
+  for (const v of ['A', 'B']) { const p = i.impact?.[v]; if (Array.isArray(p) && p.length === 4 && p.every(num)) s.impact[v] = p; const c = i.sketch?.cars?.[v]; if (c && num(c.x) && num(c.y) && num(c.a)) s.sketch.cars[v] = { x: c.x, y: c.y, a: c.a }; }
+  const k = i.sketch || {}; if (typeof k.road === 'string') s.sketch.road = k.road;
+  if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
+  if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
+  s.sketch.used = !!k.used;
+  return { incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '' };
+}
+function backupCard() {
+  const out = el('div');
+  const input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
+  input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
+    try { const b = parseBackup(await f.text()); if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
+      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); applySfondo(); render(); alert('Dati ripristinati');
+    } catch (e) { alert('Ripristino non riuscito: ' + e.message); } };
+  return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
+    el('div', { class: 'row' }, el('button', { class: 'pri', onclick: () => {
+      const d = new Date(), stamp = d.toLocaleDateString('sv') + '_' + d.toTimeString().slice(0, 5).replace(':', '');
+      const json = JSON.stringify({ app: 'cid', versione: APP_VERSION, salvato: d.toISOString(), incidente: S, profilo: store.get('cid-profilo'), sfondo: store.get('cid-sfondo') || '' });
+      out.replaceChildren(fileActions(new File([json], `CID_backup_${stamp}.json`, { type: 'application/json' })));
+    } }, 'Crea backup'), el('label', { class: 'btn' }, 'Ripristina da file', input)), out);
+}

@@ -125,12 +125,9 @@ function pdfBlock(signed, label, note) {
   const out = el('div');
   return card(label, el('small', {}, note), el('div', { class: 'row' }, el('button', { class: 'pri', onclick: async () => {
     out.textContent = 'Creo il PDF…';
-    try { const f = await makePdf(signed), url = URL.createObjectURL(f); out.innerHTML = '';
-      const row = el('div', { class: 'row' });
-      if (navigator.canShare?.({ files: [f] })) row.append(el('button', { onclick: () => navigator.share({ files: [f] }).catch(() => {}) }, '📤 Condividi / Stampa'));
-      row.append(el('a', { class: 'btn', href: url, download: f.name }, '⬇️ Scarica')); out.append(row);
+    try { out.replaceChildren(fileActions(await makePdf(signed)));
     } catch (e) { out.textContent = 'Errore: ' + e.message; }
-  } }, 'Crea PDF')), out);
+  } }, 'Prepara PDF')), out);
 }
 
 const STEPS = [
@@ -158,7 +155,8 @@ const STEPS = [
 ['Firme e PDF', () => [card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
-  card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Il profilo resta.')) { S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]]
+  card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Il profilo resta.')) { S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
+['⚙️ Opzioni', () => [sfondoCard(), backupCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
 ];
 function render(top) {
   const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));
@@ -168,5 +166,7 @@ function render(top) {
 }
 $('#prev').onclick = () => { if (step) { step--; render(true); } };
 $('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true); } };
+$('#ver').textContent = 'CID facile · v' + APP_VERSION;
+applySfondo();
 render(true);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
