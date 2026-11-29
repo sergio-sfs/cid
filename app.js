@@ -12,7 +12,10 @@ const set = (k, v) => { if (v) S.d[k] = v; else delete S.d[k]; changed(); };
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) k.startsWith('on') ? e[k] = attrs[k] : e.setAttribute(k, attrs[k]); e.append(...kids.filter(x => x != null)); return e; };
 const card = (title, ...kids) => el('div', { class: 'card' }, title ? el('h2', {}, title) : null, ...kids);
 const fold = (title, ...kids) => el('details', { class: 'card' }, el('summary', {}, title), ...kids);
-function field(key, label, area) { const i = el(area ? 'textarea' : 'input', area ? { rows: 3 } : {}); i.value = S.d[key] || ''; i.onchange = () => set(key, i.value.trim()); return el('div', {}, el('label', {}, label), i); }
+function field(key, label, area) { const req = isRequired(key), i = el(area ? 'textarea' : 'input', area ? { rows: 3 } : {}); i.value = S.d[key] || ''; i.dataset.f = key;
+  const mark = () => { if (req) i.classList.toggle('miss', !S.d[key]); };
+  i.onchange = () => { set(key, i.value.trim()); document.querySelectorAll(`[data-f="${key}"]`).forEach(o => { o.value = S.d[key] || ''; o.classList.toggle('miss', req && !S.d[key]); }); }; mark();
+  return el('div', {}, el('label', {}, label + (req ? ' *' : '')), i); }
 const fields = (prefix, list) => list.map(([k, l]) => field(prefix + k, l));
 function toggle(key, label, others = []) { const b = el('button', {}, label); b.dataset.k = key; if (S.d[key]) b.className = 'on';
   b.onclick = () => { const on = !S.d[key]; for (const o of others) { delete S.d[o]; document.querySelector(`[data-k="${o}"]`)?.classList.remove('on'); } set(key, on); b.classList.toggle('on', on); }; return b; }
@@ -20,7 +23,7 @@ const yesno = (base, label) => el('div', {}, el('label', {}, label), el('div', {
 const fileBtn = (label, fn, accept = 'image/*') => { const i = el('input', { type: 'file', accept, hidden: '' }); i.onchange = async () => { if (i.files[0]) await fn(i.files[0]); i.value = ''; }; return el('label', { class: 'btn' }, label, i); };
 
 const CONTR = [['cognome','Cognome'],['nome','Nome'],['cf','Codice fiscale / P.IVA'],['indirizzo','Indirizzo (comune, prov., via, n.)'],['cap','CAP'],['stato','Stato'],['tel','Telefono / e-mail']];
-const VEIC = [['marca','Marca, tipo'],['targa','Targa'],['statoimm','Stato immatricolazione'],['rim_targa','Targa rimorchio'],['rim_statoimm','Stato immatr. rimorchio']];
+const VEIC = [['marca','Marca, modello'],['targa','Targa'],['statoimm','Stato immatricolazione'],['rim_targa','Targa rimorchio'],['rim_statoimm','Stato immatr. rimorchio']];
 const ASS = [['compagnia','Compagnia'],['polizza','N. polizza'],['cartaverde','N. carta verde'],['valido_dal','Valido dal'],['valido_al','Valido al'],['ag_nome','Agenzia'],['ag_indirizzo','Indirizzo agenzia'],['ag_indirizzo2','Indirizzo agenzia (segue)'],['ag_stato','Stato agenzia'],['ag_tel','Tel. / e-mail agenzia']];
 const COND = [['c_cognome','Cognome'],['c_nome','Nome'],['c_nascita','Data di nascita'],['c_cf','Codice fiscale'],['c_indirizzo','Indirizzo'],['c_indirizzo2','Indirizzo (segue)'],['c_stato','Stato'],['c_tel','Telefono / e-mail'],['patente','Patente n.'],['categoria','Categoria'],['patente_scad','Valida fino al']];
 const ALL = [...CONTR, ...VEIC, ...ASS, ...COND];
@@ -37,6 +40,7 @@ function gps(status) {
   }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
+const ATTESI = { patente: ['c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'], cie: ['c_cognome','c_nome','c_nascita','c_cf'], tessera: ['c_cf'], libretto: ['marca','targa','statoimm'], assicurazione: ['compagnia','polizza','valido_dal','valido_al'] };
 const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Assicurazione']];
 const scanStatus = {};
 let busy = 0;
@@ -65,12 +69,18 @@ function scanner(v) {
     finally { busy--; }
     render();
   };
+  const reread = async d => { busy++;
+    try { say('Rilettura…'); const blob = await (await fetch(d.img)).blob(), r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`));
+      d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; n++; }
+      if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`);
+    } catch (e) { say('Errore di lettura: ' + (e.message || e)); } finally { busy--; } render(); };
   const list = docs.filter(d => d.v === v).map(d => {
     const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + (d.lato === 'completo' ? 'fronte+retro' : d.lato) : '') + (d.pagina ? ' p.' + d.pagina : '');
-    const rows = Object.entries(d.values).flatMap(([k, read]) => { const key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
-      return [field(key, label), S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
+    const rows = [...new Set([...(ATTESI[d.type] || []), ...Object.keys(d.values)])].flatMap(k => { const read = d.values[k], key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
+      return [field(key, label), read && S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
     return el('details', { open: '' }, el('summary', {}, name), el('img', { src: d.img, alt: name, style: 'width:100%;border-radius:8px' }), ...rows,
       d.text ? el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, d.text)) : null,
+      el('button', { onclick: () => reread(d) }, '🔄 Rileggi'),
       el('button', { onclick: async () => { if (!confirm('Eliminare l’allegato? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina allegato'));
   });
   return card('📷 Documenti ' + v, ...DOCS.map(([t, l]) => el('div', {}, el('label', {}, l), el('div', { class: 'row' }, ...['fronte','retro'].map(s => fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === s) ? '✅ ' : '📷 ') + s[0].toUpperCase() + s.slice(1), run(t, s))), fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === 'completo') ? '✅ ' : '📎 ') + 'Fronte+retro (PDF o immagine)', run(t, 'completo'), 'image/*,application/pdf,.pdf')))), status, ...list);
@@ -85,6 +95,32 @@ function vehicle(v) {
     fold('Conducente', el('button', { onclick: () => { for (const [c, k] of [['c_cognome','cognome'],['c_nome','nome'],['c_cf','cf'],['c_indirizzo','indirizzo'],['c_stato','stato'],['c_tel','tel']]) if (S.d[v + '_' + k]) S.d[v + '_' + c] = S.d[v + '_' + k]; changed(); render(); } }, 'È il contraente: copia'), ...fields(v + '_', COND))];
 }
 const pick = (v, d = S.d) => Object.fromEntries(ALL.map(([k]) => [k, d[v + '_' + k]]).filter(x => x[1]));
+
+/* dati obbligatori */
+const REQ_V = ['cognome','nome','cf','indirizzo','marca','targa','compagnia','polizza','valido_dal','valido_al','c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'];
+const isRequired = k => ['data','ora','luogo'].includes(k) || (/^[AB]_/.test(k) && REQ_V.includes(k.slice(2)));
+function missing() {
+  const m = [], add = (s, t) => m.push([s, t]);
+  for (const [k, l] of [['data','Data'],['ora','Ora'],['luogo','Luogo']]) if (!S.d[k]) add(0, l);
+  for (const [k, l] of [['feriti','Feriti sì/no'],['altriveicoli','Danni ad altri veicoli sì/no'],['altrioggetti','Danni a oggetti sì/no']]) if (!S.d[k + '_si'] && !S.d[k + '_no']) add(0, l);
+  for (const [v, s] of [['A', 1], ['B', 2]]) {
+    for (const k of REQ_V) if (!S.d[v + '_' + k]) add(s, v + ': ' + ALL.find(x => x[0] === k)[1] + (k.startsWith('c_') || k.startsWith('patente') || k === 'categoria' ? ' (conducente)' : ''));
+    if (!CIRC.some((_, i) => S.d[`${v}_circ${i + 1}`])) add(3, v + ': nessuna circostanza barrata (se pertinente)');
+    if (!S.img['impact' + v]) add(4, v + ': punto d’urto'); if (!S.d[v + '_danni1']) add(4, v + ': danni visibili');
+  }
+  if (!S.img.grafico) add(5, 'Grafico non inserito');
+  return m;
+}
+function missingCard() {
+  const m = missing();
+  return card(m.length ? `⚠️ Mancano ${m.length} dati` : '✅ Dati principali completi', ...m.map(([s, t]) => el('button', { class: 'manca', onclick: () => { step = s; render(true); } }, t + ' ›')), el('small', {}, 'Elenco di controllo dell’app: tocca una voce per andare alla pagina.'));
+}
+function previewCard() {
+  const out = el('div'), say = el('small');
+  return card('👁️ Anteprima modulo', el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
+    try { const pages = await toImages(await makePdf(true), 3); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
+    catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Mostra anteprima'), say, out);
+}
 
 /* disegno */
 function pointer(c, down, move) { let on = false; const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
@@ -180,7 +216,8 @@ const STEPS = [
     el('h2', {}, 'Proprietario (se diverso)'), ...fields(`x${v}_prop_`, [['nome','Nome / denominazione'],['indirizzo','Indirizzo'],['cap','CAP'],['prov','Provincia'],['nascita','Luogo e data di nascita'],['cf','CF / P.IVA']]),
     ...[1,2].flatMap(i => { const p = `x${v}_fer${i}_`, r = ['conducente','passeggero','pedone']; return [el('h2', {}, 'Ferito ' + i), el('div', { class: 'row' }, ...r.map(k => toggle(p + k, k, r.filter(o => o !== k).map(o => p + o)))), ...fields(p, [['nome','Nome e cognome'],['indirizzo','Indirizzo'],['nascita','Luogo e data di nascita'],['cf','Codice fiscale']]), yesno(`x${v}_fer${i}`, 'Ricovero al Pronto Soccorso?'), ...fields(p, [['ps','Nome Pronto Soccorso'],['comune','Comune']])]; }))),
   card('Dichiarazioni', field('d_descrizione', 'Descrizione del sinistro', true), field('d_altro', 'Altre cose danneggiate', true), ...fields('d_', [['danni','Ho subito danni materiali?'],['lesioni','Lesioni?'],['risarcimento','Intendo chiedere risarcimento?'],['datadenuncia','Data della denuncia']]))]],
-['Firme e PDF', () => [card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
+['Anteprima', () => [missingCard(), previewCard()]],
+['Firme e PDF', () => [missingCard(), card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
   card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],

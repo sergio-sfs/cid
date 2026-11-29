@@ -21,6 +21,17 @@ const CF = /[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMN
 const DATE = /\b(\d{2})[./\- ](\d{2})[./\- ](\d{4}|\d{2})\b/g;
 const dates = s => [...s.matchAll(DATE)].map(m => `${m[1]}/${m[2]}/${m[3].length === 2 ? '20' + m[3] : m[3]}`);
 const COMP = ['UnipolSai','Unipol','Generali','Allianz','AXA','Zurich','Cattolica','Reale Mutua','Sara Assicurazioni','Vittoria','Groupama','HDI','Helvetia','ConTe','Genertel','Prima Assicurazioni','Verti','Linear','Quixa','Bene Assicurazioni','Italiana Assicurazioni','Great Lakes','Aviva','Nobis'];
+const MARCHE = ['ABARTH','ALFA ROMEO','AUDI','BMW','BYD','CHEVROLET','CITROEN','CUPRA','DACIA','DAIHATSU','DR','DS','FIAT','FORD','HONDA','HYUNDAI','IVECO','JAGUAR','JEEP','KIA','LANCIA','LAND ROVER','LEXUS','MAZDA','MERCEDES','MG','MINI','MITSUBISHI','NISSAN','OPEL','PEUGEOT','PIAGGIO','PORSCHE','RENAULT','SEAT','SKODA','SMART','SSANGYONG','SUBARU','SUZUKI','TESLA','TOYOTA','VOLKSWAGEN','VOLVO','YAMAHA','KAWASAKI','DUCATI','APRILIA','KYMCO'];
+// marca (D.1) e modello (D.3) dalla carta di circolazione
+function veicolo(lines) {
+  const code = n => { const re = new RegExp(`(?:^|[^A-Z0-9])\\(?D\\s*[.,·]?\\s*${n}(?!\\d)\\)?[\\s:.|\\-]*(.*)`);
+    for (let i = 0; i < lines.length; i++) { const m = lines[i].match(re); if (!m) continue;
+      let v = m[1] || (/^\W*\(?[A-Z]\s*[.,]\s*\d/.test(lines[i + 1] || '') ? '' : lines[i + 1] || '');
+      v = v.split(/\s\(?[A-Z]\s*[.,]\s*\d|\s{3,}/)[0].replace(/^[^A-Z0-9]+|[^A-Z0-9)]+$/g, '').slice(0, 40); if (v.length > 1) return v; } };
+  let marca = code(1); const modello = code(3);
+  if (!marca) for (const l of lines) { const b = MARCHE.find(b => new RegExp(`(?:^|[^A-Z])${b}(?![A-Z])`).test(l)); if (b) { marca = b; break; } }
+  return [marca, modello && !marca?.includes(modello) ? modello : ''].filter(Boolean).join(' ') || undefined;
+}
 // restituisce chiavi senza prefisso del veicolo
 function parse(type, text) {
   const r = {}, U = text.toUpperCase(), lines = U.split('\n').map(l => l.trim()).filter(Boolean);
@@ -44,8 +55,7 @@ function parse(type, text) {
     if (a >= 0 && lines[a + 1] && !/<|CODICE|FISCAL/.test(lines[a + 1])) r.c_indirizzo = lines[a + 1];
   } else if (type === 'libretto') {
     r.targa = U.match(/\b[A-HJ-NPR-TV-Z]{2} ?\d{3} ?[A-HJ-NPR-TV-Z]{2}\b/)?.[0].replace(/ /g, '');
-    const marca = after(/\(?D[.,]\s?1\)?\s+(.+)/), mod = after(/\(?D[.,]\s?3\)?\s+(.+)/);
-    r.marca = [marca, mod].filter(Boolean).join(' ') || undefined; r.statoimm = 'ITALIA';
+    r.marca = veicolo(lines); r.statoimm = 'ITALIA';
   } else if (type === 'assicurazione') {
     r.compagnia = COMP.find(c => U.includes(c.toUpperCase()));
     r.polizza = after(/POLIZZA\s*(?:N[.°RO]*)?\s*[:.]?\s*([A-Z0-9/\-]*\d[A-Z0-9/\-]{3,})/);

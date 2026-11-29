@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.6.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.7.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -16,14 +16,14 @@ function sfondoCard() {
       c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); pickBg(c.toDataURL('image/jpeg', .75)); } catch { alert('Immagine non leggibile'); } })));
 }
 // immagini così come sono; i PDF diventano una immagine per pagina
-async function toImages(file) {
+async function toImages(file, max = 4) {
   if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return [file];
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs.worker.min.js';
   const task = pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
   try {
     const pdf = await task.promise, out = [];
-    if (pdf.numPages > 4) alert('Il PDF ha più di 4 pagine: carico le prime 4.');
-    for (let n = 1; n <= Math.min(4, pdf.numPages); n++) {
+    if (max === 4 && pdf.numPages > 4) alert('Il PDF ha più di 4 pagine: carico le prime 4.');
+    for (let n = 1; n <= Math.min(max, pdf.numPages); n++) {
       const page = await pdf.getPage(n), base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: 1600 / Math.max(base.width, base.height) });
       const c = el('canvas', { width: Math.round(viewport.width), height: Math.round(viewport.height) });
       await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
