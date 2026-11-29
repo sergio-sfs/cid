@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.8.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.9.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);

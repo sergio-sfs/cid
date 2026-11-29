@@ -13,8 +13,8 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const card = (title, ...kids) => el('div', { class: 'card' }, title ? el('h2', {}, title) : null, ...kids);
 const fold = (title, ...kids) => el('details', { class: 'card' }, el('summary', {}, title), ...kids);
 function field(key, label, area) { const req = isRequired(key), i = el(area ? 'textarea' : 'input', area ? { rows: 3 } : {}); i.value = S.d[key] || ''; i.dataset.f = key;
-  const mark = () => { if (req) i.classList.toggle('miss', !S.d[key]); };
-  i.onchange = () => { set(key, i.value.trim()); document.querySelectorAll(`[data-f="${key}"]`).forEach(o => { o.value = S.d[key] || ''; o.classList.toggle('miss', req && !S.d[key]); }); }; mark();
+  const mark = () => { if (req) i.classList.toggle('miss', !S.d[key]); i.classList.toggle('scad', scaduto(key)); };
+  i.onchange = () => { set(key, i.value.trim()); document.querySelectorAll(`[data-f="${key}"]`).forEach(o => { o.value = S.d[key] || ''; o.classList.toggle('miss', req && !S.d[key]); o.classList.toggle('scad', scaduto(key)); }); if (scaduto(key)) alert('Attenzione: data scaduta'); }; mark();
   return el('div', {}, el('label', {}, label + (req ? ' *' : '')), i); }
 const fields = (prefix, list) => list.map(([k, l]) => field(prefix + k, l));
 function toggle(key, label, others = []) { const b = el('button', {}, label); b.dataset.k = key; if (S.d[key]) b.className = 'on';
@@ -61,6 +61,7 @@ function scanner(v) {
         if (!docs.includes(doc)) return say('');
         Object.assign(doc, { values: r.values, text: r.text });
         let added = 0; for (const [k, val] of Object.entries(r.values)) { found++; if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; added++; } }
+        added += completa(v);
         if (added) { filled += added; changed(); }
         await saveDocs();
       }
@@ -71,7 +72,8 @@ function scanner(v) {
   };
   const reread = async d => { busy++;
     try { say('Rilettura…'); const blob = await (await fetch(d.img)).blob(); blob.testo = d.testo; const r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`));
-      d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; n++; }
+      const old = d.values; d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) { const key = v + '_' + k; if (S.d[key] !== val && (!S.d[key] || S.d[key] === old[k])) { S.d[key] = val; n++; } }
+      n += completa(v);
       if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`);
     } catch (e) { say('Errore di lettura: ' + (e.message || e)); } finally { busy--; } render(); };
   const list = docs.filter(d => d.v === v).map(d => {
@@ -87,7 +89,7 @@ function scanner(v) {
 }
 function summary(v) {
   const r = ALL.filter(([k]) => S.d[v + '_' + k]);
-  return card('📋 Dati inseriti ' + v, ...(r.length ? r.map(([k, l]) => el('div', {}, el('small', {}, l + ': '), S.d[v + '_' + k])) : [el('small', {}, 'Ancora nessun dato.')]));
+  return card('📋 Dati inseriti ' + v, ...scadenze().filter(([, t]) => t.startsWith(v + ':')).map(([, t]) => el('div', { class: 'manca scad' }, '⏰ ' + t)), ...(r.length ? r.map(([k, l]) => el('div', {}, el('small', {}, l + ': '), S.d[v + '_' + k])) : [el('small', {}, 'Ancora nessun dato.')]));
 }
 function vehicle(v) {
   return [fold('Contraente / assicurato', ...fields(v + '_', CONTR)), fold('Veicolo', ...fields(v + '_', VEIC)),
@@ -95,6 +97,25 @@ function vehicle(v) {
     fold('Conducente', el('button', { onclick: () => { for (const [c, k] of [['c_cognome','cognome'],['c_nome','nome'],['c_cf','cf'],['c_indirizzo','indirizzo'],['c_stato','stato'],['c_tel','tel']]) if (S.d[v + '_' + k]) S.d[v + '_' + c] = S.d[v + '_' + k]; changed(); render(); } }, 'È il contraente: copia'), ...fields(v + '_', COND))];
 }
 const pick = (v, d = S.d) => Object.fromEntries(ALL.map(([k]) => [k, d[v + '_' + k]]).filter(x => x[1]));
+
+/* completamento e scadenze */
+function completa(v) {
+  let n = 0; const get = k => S.d[v + '_' + k], put = (k, val) => { if (val && !get(k)) { S.d[v + '_' + k] = val; n++; } };
+  // anno a due cifre: la data di nascita non può essere nel futuro
+  const b = get('c_nascita')?.match(/^(\d\d\/\d\d\/)(\d{4})$/);
+  if (b && +b[2] > new Date().getFullYear()) { S.d[v + '_c_nascita'] = b[1] + (b[2] - 100); n++; }
+  const coppie = [['cognome','c_cognome'],['nome','c_nome'],['cf','c_cf'],['indirizzo','c_indirizzo'],['stato','c_stato'],['tel','c_tel']];
+  const stesso = get('cf') && get('cf') === get('c_cf'), vuoto = v === 'A' && !['cognome','nome','cf'].some(get);
+  if (stesso || vuoto) for (const [k, c] of coppie) { put(k, get(c)); if (stesso) put(c, get(k)); }
+  return n;
+}
+const SCADENZE = { valido_al: 'Assicurazione', patente_scad: 'Patente' };
+function scaduto(key) {
+  if (!/^[AB]_(valido_al|patente_scad)$/.test(key)) return false;
+  const iso = s => s?.match(/^(\d\d)\D(\d\d)\D(\d{4})$/)?.slice(1).reverse().join('-'), fine = iso(S.d[key]);
+  return !!fine && fine < (iso(S.d.data) || new Date().toLocaleDateString('sv'));
+}
+const scadenze = () => ['A','B'].flatMap(v => Object.entries(SCADENZE).filter(([k]) => scaduto(v + '_' + k)).map(([k, l]) => [v === 'A' ? 1 : 2, `${v}: ${l} scaduta il ${S.d[v + '_' + k]}`]));
 
 /* dati obbligatori */
 const REQ_V = ['cognome','nome','cf','indirizzo','marca','targa','compagnia','polizza','valido_dal','valido_al','c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'];
@@ -112,8 +133,8 @@ function missing() {
   return m;
 }
 function missingCard() {
-  const m = missing();
-  return card(m.length ? `⚠️ Mancano ${m.length} dati` : '✅ Dati principali completi', ...m.map(([s, t]) => el('button', { class: 'manca', onclick: () => { step = s; render(true); } }, t + ' ›')), el('small', {}, 'Elenco di controllo dell’app: tocca una voce per andare alla pagina.'));
+  const m = missing(), old = scadenze();
+  return card(m.length ? `⚠️ Mancano ${m.length} dati` : '✅ Dati principali completi', ...old.map(([s, t]) => el('button', { class: 'manca scad', onclick: () => { step = s; render(true); } }, '⏰ ' + t + ' ›')), ...m.map(([s, t]) => el('button', { class: 'manca', onclick: () => { step = s; render(true); } }, t + ' ›')), el('small', {}, 'Elenco di controllo dell’app: tocca una voce per andare alla pagina.'));
 }
 function previewCard() {
   const out = el('div'), say = el('small');
@@ -236,6 +257,7 @@ $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
 try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
+if (completa('A') + completa('B')) { changed(); render(); }
 loadDocs().then(() => render());
 // aggiornamento automatico: ricarica appena la nuova versione è pronta
 if ('serviceWorker' in navigator) {
