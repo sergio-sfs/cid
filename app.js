@@ -105,9 +105,9 @@ function scanner(v) {
       for (const [i, img] of [d.img, ...(d.altre || [])].entries()) { const blob = await (await fetch(img)).blob(); blob.testo = d.testi?.[i] ?? d.testo;
         const r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`)); for (const k in r.values) values[k] ??= r.values[k]; texts.push(r.text); }
       const r = { values, text: texts.join('\n\n') };
-      const old = d.values; d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) { const key = v + '_' + k; if (S.d[key] !== val && (!S.d[key] || S.d[key] === old[k])) { S.d[key] = val; n++; } }
+      delete d.regola; const old = d.values; d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) { const key = v + '_' + k; if (S.d[key] !== val && (!S.d[key] || S.d[key] === old[k])) { S.d[key] = val; n++; } }
       n += completa(v);
-      if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`);
+      if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`); riparaEAvvisa();
     } catch (e) { say('Errore di lettura: ' + (e.message || e)); } finally { busy--; } render(); };
   const shown = new Set();
   const list = docs.filter(d => d.v === v).map(d => {
@@ -182,7 +182,34 @@ function riparaIndirizzi() {
   for (const d of docs) if (d.type === 'quietanza' && (d.values.indirizzo || d.values.cap)) { delete d.values.indirizzo; delete d.values.cap; saveDocs(); }
   return note;
 }
-function riparaEAvvisa() { const note = riparaIndirizzi(); if (!note.length) return; changed(); render(); setTimeout(() => alert(note.join('\n') + '\nControlla e poi salva il profilo.')); }
+// regola: indirizzo del cliente dal retro della carta d'identità, indirizzo dell'agenzia dall'assicurazione
+// ogni allegato viene applicato una volta sola, così le correzioni a mano restano
+function daDocumenti() {
+  const note = []; if (firmato('fronte')) return note;
+  let letti = false;
+  const ordine = d => d.type === 'cie' ? 1 : 0;
+  for (const d of [...docs].sort((x, y) => ordine(x) - ordine(y))) {
+    if (d.regola || !['cie','assicurazione','quietanza'].includes(d.type)) continue;
+    const v = d.v, get = k => S.d[v + '_' + k], r = { ...d.values, ...Scan.parse(d.type, d.text || '') };
+    const metti = (k, val) => { if (!val || get(k) === val) return false; S.d[v + '_' + k] = val; return true; };
+    if (d.type === 'cie') {
+      const ind = r.c_indirizzo; if (!ind) { note.push(`${v}: indirizzo non letto sulla carta d’identità. Ricarica il retro, più nitido.`); d.regola = letti = true; continue; }
+      const same = (x, y) => normInd(x) && normInd(x) === normInd(y);
+      const persona = p => get(p + 'cf') && r.c_cf ? same(get(p + 'cf'), r.c_cf) : !get(p + 'cognome') || same(get(p + 'cognome'), r.c_cognome) && (!get(p + 'nome') || !r.c_nome || same(get(p + 'nome'), r.c_nome));
+      const contraente = persona(''), conducente = persona('c_') || contraente && same(get('cognome'), get('c_cognome')) && same(get('nome'), get('c_nome'));
+      if (contraente) { const prima = get('indirizzo'); if (metti('indirizzo', ind)) {
+        if (prima && get('cap') && (S.d[v + '_ag_indirizzo'] || '').includes(get('cap'))) delete S.d[v + '_cap'];
+        delete S.d[v + '_stato']; note.push(`${v}: indirizzo di assicurato/contraente preso dalla carta d’identità: ${ind}`); } }
+      if (conducente && metti('c_indirizzo', ind)) { delete S.d[v + '_c_indirizzo2']; note.push(`${v}: stesso indirizzo al conducente.`); }
+    } else if (r.ag_indirizzo && metti('ag_indirizzo', r.ag_indirizzo)) {
+      delete S.d[v + '_ag_indirizzo2']; delete S.d[v + '_ag_stato']; note.push(`${v}: indirizzo agenzia preso dall’assicurazione: ${r.ag_indirizzo}`);
+    }
+    d.regola = letti = true;
+  }
+  if (letti) saveDocs();
+  stati(); return note;
+}
+function riparaEAvvisa() { const note = [...daDocumenti(), ...riparaIndirizzi()]; if (!note.length) return; changed(); render(); setTimeout(() => alert(note.join('\n') + '\nControlla e poi salva il profilo.')); }
 
 /* dati obbligatori */
 const REQ_V = ['cognome','nome','cf','indirizzo','marca','targa','compagnia','polizza','valido_dal','valido_al','c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'];
