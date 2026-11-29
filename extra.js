@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.16.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.17.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -103,6 +103,26 @@ function vehicleFile(v) {
       const nome = (dati.targa || dati.cognome || v).replace(/[^A-Za-z0-9]/g, '');
       out.replaceChildren(fileActions(new File([JSON.stringify({ app: 'cid', tipo: 'veicolo', versione: APP_VERSION, dati })], `CID_veicolo_${v}_${nome}.json`, { type: 'application/json' })));
     } }, '💾 Salva dati ' + v), el('label', { class: 'btn' }, '📂 Carica in ' + v, input)), out);
+}
+// scambia tutto ciò che è di A con ciò che è di B
+function swapCard() {
+  return card('🔄 Inverti A e B', el('small', {}, 'Scambia dati, circostanze, urto, veicoli nel grafico e allegati.'), el('div', { class: 'row' }, el('button', { onclick: async () => {
+    if (['firmaA', 'firmaB', 'firmaD'].some(f => S.img[f])) return alert('Ci sono firme: premi prima “Sblocca e annulla firme” in alto.');
+    if (busy) return alert('Attendi la fine della lettura del documento');
+    if (!confirm('Invertire il veicolo A con il veicolo B?')) return;
+    const altro = v => v === 'A' ? 'B' : 'A', scambia = (o, a, b) => { const x = o[a], y = o[b]; delete o[a]; delete o[b]; if (y !== undefined) o[a] = y; if (x !== undefined) o[b] = x; };
+    S.d = Object.fromEntries(Object.entries(S.d).map(([k, v]) => [k.replace(/^(x?)([AB])_/, (m, x, l) => x + altro(l) + '_'), v]));
+    scambia(S.impact, 'A', 'B'); scambia(S.img, 'impactA', 'impactB'); scambia(S.sketch.cars, 'A', 'B');
+    if (S.sketch.used) { const c = el('canvas'); S.img.grafico = ridisegnaGrafico(c); }
+    docs.forEach(d => d.v = altro(d.v)); for (const k in scanStatus) delete scanStatus[k];
+    changed(); await saveDocs(); render(); alert('Veicoli A e B invertiti');
+  } }, 'Inverti A ⇄ B')));
+}
+const APP_URL = 'https://sergio-sfs.github.io/cid/';
+function shareAppCard() {
+  const box = el('div', { id: 'qr' }), q = qrcode(0, 'M'); q.addData(APP_URL); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); box.style.cssText = 'max-width:220px;margin:8px auto';
+  return card('📲 Condividi l’app', el('small', {}, 'Si condivide solo il collegamento: i tuoi dati restano sul telefono.'), box, el('div', {}, APP_URL), el('div', { class: 'row' },
+    el('button', { class: 'pri', onclick: async () => { try { if (navigator.share) await navigator.share({ title: 'CID facile', text: 'CID facile: compila la constatazione amichevole', url: APP_URL }); else { await navigator.clipboard.writeText(APP_URL); alert('Collegamento copiato'); } } catch (e) { if (e.name !== 'AbortError') alert('Copia il collegamento: ' + APP_URL); } } }, '📤 Condividi collegamento')));
 }
 function backupCard() {
   const out = el('div');

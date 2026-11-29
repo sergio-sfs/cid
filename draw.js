@@ -91,18 +91,22 @@ function mezzo(x, n, car) {
   if (car.m === 'camion') { x.beginPath(); x.moveTo(l / 2 - 48, -w / 2); x.lineTo(l / 2 - 48, w / 2); x.stroke(); }
   x.rotate(-car.a * Math.PI / 180); x.fillStyle = '#000'; x.font = `bold ${car.m === 'moto' ? 22 : 28}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, 0, 1); x.restore();
 }
+function scena(x, K) {
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 860, 298); disegnaStrada(x, K.road);
+  x.strokeStyle = '#111'; x.lineWidth = 4; x.lineCap = 'round'; for (const l of K.lines) { x.beginPath(); l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); }
+  for (const [da, a] of K.arrows || []) freccia(x, da, a, '#111', 5, 20);
+  for (const n of ['A', 'B']) mezzo(x, n, K.cars[n]);
+  x.textAlign = 'center'; x.textBaseline = 'middle'; for (const o of K.items || []) { x.fillStyle = '#000'; if (o.k === 'terzo') mezzo(x, 'C', { x: o.x, y: o.y, a: o.a || 0, m: 'auto' }); else { x.font = '40px sans-serif'; x.fillText(SIMBOLI[o.k] || '?', o.x, o.y); } }
+  x.fillStyle = '#000'; x.font = 'bold 22px sans-serif'; for (const t of K.texts) x.fillText(t.t, t.x, t.y);
+}
+function ridisegnaGrafico(c) { c.width = 860; c.height = 298; scena(c.getContext('2d'), S.sketch); return c.toDataURL(); }
 let mode = 'muovi', sel = 'A', zoomG = 1;
 function sketch() {
   const K = S.sketch; K.arrows ||= []; K.items ||= []; K.log ||= [];
   const c = el('canvas', { width: 860, height: 298 }), x = c.getContext('2d'), info = el('small');
   const trova = o => typeof o === 'string' ? K.cars[o] : K.items.includes(o) ? o : null;
   const draw = (pulito) => {
-    x.fillStyle = '#fff'; x.fillRect(0, 0, 860, 298); disegnaStrada(x, K.road);
-    x.strokeStyle = '#111'; x.lineWidth = 4; x.lineCap = 'round'; for (const l of K.lines) { x.beginPath(); l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); }
-    for (const [da, a] of K.arrows) freccia(x, da, a, '#111', 5, 20);
-    for (const [n, car] of Object.entries(K.cars)) mezzo(x, n, car);
-    x.textAlign = 'center'; x.textBaseline = 'middle'; for (const o of K.items) { x.fillStyle = '#000'; if (o.k === 'terzo') mezzo(x, 'C', { x: o.x, y: o.y, a: o.a || 0, m: 'auto' }); else { x.font = '40px sans-serif'; x.fillText(SIMBOLI[o.k] || '?', o.x, o.y); } }
-    x.fillStyle = '#000'; x.font = 'bold 22px sans-serif'; for (const t of K.texts) x.fillText(t.t, t.x, t.y);
+    scena(x, K);
     const s = trova(sel); if (!pulito && s) { x.strokeStyle = '#d00'; x.lineWidth = 3; x.setLineDash([8, 6]); x.beginPath(); x.arc(s.x, s.y, 62, 0, 7); x.stroke(); x.setLineDash([]); }
     info.textContent = 'Selezionato: ' + (typeof sel === 'string' ? 'veicolo ' + sel : s ? OGGETTI[s.k] : 'nessuno');
   };
