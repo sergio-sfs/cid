@@ -1,0 +1,172 @@
+const $ = s => document.querySelector(s);
+const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert('Memoria piena: dati non salvati'); } } };
+const blank = () => ({ d: {}, img: {}, impact: {}, sketch: { road: 'incrocio', cars: { A: { x: 330, y: 180, a: 0 }, B: { x: 530, y: 120, a: 90 } }, lines: [], texts: [], used: false } });
+let S = store.get('cid') || blank(), step = 0;
+if (!store.get('cid')) Object.assign(S.d, store.get('cid-profilo') || {});
+const save = () => store.set('cid', S);
+// ogni modifica annulla le firme
+function changed() { if (S.img.firmaA || S.img.firmaB || S.img.firmaD) { delete S.img.firmaA; delete S.img.firmaB; delete S.img.firmaD; alert('Dati modificati: le firme sono state annullate.'); } save(); }
+const set = (k, v) => { if (v) S.d[k] = v; else delete S.d[k]; changed(); };
+
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) k.startsWith('on') ? e[k] = attrs[k] : e.setAttribute(k, attrs[k]); e.append(...kids.filter(x => x != null)); return e; };
+const card = (title, ...kids) => el('div', { class: 'card' }, title ? el('h2', {}, title) : null, ...kids);
+const fold = (title, ...kids) => el('details', { class: 'card' }, el('summary', {}, title), ...kids);
+function field(key, label, area) { const i = el(area ? 'textarea' : 'input', area ? { rows: 3 } : {}); i.value = S.d[key] || ''; i.onchange = () => set(key, i.value.trim()); return el('div', {}, el('label', {}, label), i); }
+const fields = (prefix, list) => list.map(([k, l]) => field(prefix + k, l));
+function toggle(key, label, others = []) { const b = el('button', {}, label); b.dataset.k = key; if (S.d[key]) b.className = 'on';
+  b.onclick = () => { const on = !S.d[key]; for (const o of others) { delete S.d[o]; document.querySelector(`[data-k="${o}"]`)?.classList.remove('on'); } set(key, on); b.classList.toggle('on', on); }; return b; }
+const yesno = (base, label) => el('div', {}, el('label', {}, label), el('div', { class: 'row' }, toggle(base + '_no', 'No', [base + '_si']), toggle(base + '_si', 'Sì', [base + '_no'])));
+const fileBtn = (label, fn) => { const i = el('input', { type: 'file', accept: 'image/*', hidden: '' }); i.onchange = async () => { if (i.files[0]) await fn(i.files[0]); i.value = ''; }; return el('label', { class: 'btn' }, label, i); };
+
+const CONTR = [['cognome','Cognome'],['nome','Nome'],['cf','Codice fiscale / P.IVA'],['indirizzo','Indirizzo (comune, prov., via, n.)'],['cap','CAP'],['stato','Stato'],['tel','Telefono / e-mail']];
+const VEIC = [['marca','Marca, tipo'],['targa','Targa'],['statoimm','Stato immatricolazione'],['rim_targa','Targa rimorchio'],['rim_statoimm','Stato immatr. rimorchio']];
+const ASS = [['compagnia','Compagnia'],['polizza','N. polizza'],['cartaverde','N. carta verde'],['valido_dal','Valido dal'],['valido_al','Valido al'],['ag_nome','Agenzia'],['ag_indirizzo','Indirizzo agenzia'],['ag_indirizzo2','Indirizzo agenzia (segue)'],['ag_stato','Stato agenzia'],['ag_tel','Tel. / e-mail agenzia']];
+const COND = [['c_cognome','Cognome'],['c_nome','Nome'],['c_nascita','Data di nascita'],['c_cf','Codice fiscale'],['c_indirizzo','Indirizzo'],['c_indirizzo2','Indirizzo (segue)'],['c_stato','Stato'],['c_tel','Telefono / e-mail'],['patente','Patente n.'],['categoria','Categoria'],['patente_scad','Valida fino al']];
+const ALL = [...CONTR, ...VEIC, ...ASS, ...COND];
+const CIRC = ['in fermata / in sosta','ripartiva dopo una sosta / apriva una portiera','stava parcheggiando','usciva da parcheggio, luogo privato, vicinale','entrava in parcheggio, luogo privato, vicinale','si immetteva in una rotatoria','circolava in rotatoria','tamponava (stesso senso e fila)','stesso senso, fila diversa','cambiava fila','sorpassava','girava a destra','girava a sinistra','retrocedeva','invadeva la corsia di senso inverso','proveniva da destra','non rispettava precedenza o semaforo rosso'];
+
+function gps(status) {
+  const n = new Date(); S.d.data = n.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }); S.d.ora = n.toTimeString().slice(0, 5); changed();
+  status.textContent = 'Cerco la posizione…';
+  navigator.geolocation.getCurrentPosition(async p => {
+    const { latitude: a, longitude: o } = p.coords; let place = `GPS ${a.toFixed(5)}, ${o.toFixed(5)}`;
+    try { const j = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=it&lat=${a}&lon=${o}`, { signal: AbortSignal.timeout(7000) })).json(); const x = j.address;
+      if (x) place = [x.city || x.town || x.village || x.municipality, x['ISO3166-2-lvl6']?.slice(3), x.road, x.house_number].filter(Boolean).join(', '); } catch (e) { /* offline: restano le coordinate */ }
+    set('luogo', place); render();
+  }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
+}
+
+function scanner(v) {
+  const out = el('div'), status = el('small');
+  const run = type => async file => {
+    out.innerHTML = ''; status.textContent = 'Lettura in corso…';
+    try {
+      const { values, text } = await Scan.read(type, file, p => status.textContent = `Lettura ${Math.round(p * 100)}%`);
+      status.textContent = Object.keys(values).length ? 'Controlla, correggi e conferma:' : 'Nessun dato riconosciuto. Riprova con foto dritta e ben illuminata, o copia dal testo letto.';
+      const inputs = Object.entries(values).map(([k, val]) => { const i = el('input'); i.value = val; out.append(el('label', {}, ALL.find(a => a[0] === k)[1]), i); return [k, i]; });
+      if (inputs.length) out.append(el('button', { class: 'pri', onclick: () => { for (const [k, i] of inputs) if (i.value) S.d[v + '_' + k] = i.value; changed(); render(); } }, '✓ Usa questi dati'));
+      out.append(el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, text)));
+    } catch (e) { status.textContent = 'Errore di lettura: ' + (e.message || e); }
+  };
+  return card('📷 Leggi documento', el('div', { class: 'row' }, ...[['patente','Patente'],['cie','Carta identità (retro)'],['tessera','Tessera sanitaria (barre)'],['libretto','Libretto'],['assicurazione','Assicurazione']].map(([t, l]) => fileBtn(l, run(t)))), status, out);
+}
+function vehicle(v) {
+  return [fold('Contraente / assicurato', ...fields(v + '_', CONTR)), fold('Veicolo', ...fields(v + '_', VEIC)),
+    fold('Assicurazione', ...fields(v + '_', ASS), yesno(v + '_kasko', 'La polizza copre i danni al proprio veicolo?')),
+    fold('Conducente', el('button', { onclick: () => { for (const [c, k] of [['c_cognome','cognome'],['c_nome','nome'],['c_cf','cf'],['c_indirizzo','indirizzo'],['c_stato','stato'],['c_tel','tel']]) if (S.d[v + '_' + k]) S.d[v + '_' + c] = S.d[v + '_' + k]; changed(); render(); } }, 'È il contraente: copia'), ...fields(v + '_', COND))];
+}
+const pick = (v, d = S.d) => Object.fromEntries(ALL.map(([k]) => [k, d[v + '_' + k]]).filter(x => x[1]));
+
+/* disegno */
+function pointer(c, down, move) { let on = false; const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  let up; c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); up = down(pos(e)); }; c.onpointermove = e => on && move(pos(e)); c.onpointerup = c.onpointercancel = () => { if (on) { on = false; up && up(); } }; }
+const sil = new Image(); sil.src = 'sagome.png';
+function impact(v) {
+  const c = el('canvas', { width: 591, height: 294 }), x = c.getContext('2d');
+  const arrow = () => { const p = S.impact[v]; if (!p) return; const a = Math.atan2(p[1] - p[3], p[0] - p[2]); x.strokeStyle = x.fillStyle = '#d00'; x.lineWidth = 7;
+    x.beginPath(); x.moveTo(p[2], p[3]); x.lineTo(p[0], p[1]); x.stroke(); x.beginPath(); x.moveTo(p[0], p[1]); for (const s of [-.45, .45]) x.lineTo(p[0] - 30 * Math.cos(a + s), p[1] - 30 * Math.sin(a + s)); x.fill(); };
+  const draw = () => { x.clearRect(0, 0, 591, 294); x.drawImage(sil, 0, 0, 591, 294); arrow(); };
+  const export_ = () => { x.clearRect(0, 0, 591, 294); arrow(); S.img['impact' + v] = c.toDataURL(); draw(); changed(); };
+  let st; pointer(c, p => { st = p; return () => { const q = S.impact[v]; if (!q || Math.hypot(q[0] - q[2], q[1] - q[3]) < 15) { delete S.impact[v]; delete S.img['impact' + v]; draw(); changed(); } else export_(); }; },
+    p => { S.impact[v] = [p[0], p[1], st[0], st[1]]; draw(); });
+  sil.complete ? draw() : sil.addEventListener('load', draw);
+  return card('Punto d’urto ' + v, el('small', {}, 'Trascina il dito: la punta della freccia sul punto colpito.'), c);
+}
+let mode = 'muovi';
+function sketch() {
+  const K = S.sketch, c = el('canvas', { width: 860, height: 298 }), x = c.getContext('2d');
+  const road = (a, b, w, h) => { x.fillStyle = '#ddd'; x.fillRect(a, b, w, h); };
+  const draw = () => {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 860, 298);
+    if (K.road !== 'vuoto') { road(0, 90, 860, 120); if (K.road === 'incrocio') road(370, 0, 120, 298); if (K.road === 'a T') road(370, 150, 120, 148);
+      if (K.road === 'rotonda') { road(370, 0, 120, 298); x.fillStyle = '#ddd'; x.beginPath(); x.arc(430, 150, 140, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(430, 150, 50, 0, 7); x.fill(); x.strokeStyle = '#555'; x.stroke(); }
+      else { x.setLineDash([18, 14]); x.strokeStyle = '#777'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 150); x.lineTo(K.road === 'rettilineo' ? 860 : 370, 150); if (K.road !== 'rettilineo') { x.moveTo(490, 150); x.lineTo(860, 150); } x.stroke(); x.setLineDash([]); } }
+    x.strokeStyle = '#111'; x.lineWidth = 4; x.lineCap = 'round'; for (const l of K.lines) { x.beginPath(); l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); }
+    for (const [n, car] of Object.entries(K.cars)) { x.save(); x.translate(car.x, car.y); x.rotate(car.a * Math.PI / 180); x.fillStyle = n === 'A' ? '#5aaae0' : '#eeea00'; x.strokeStyle = '#000'; x.lineWidth = 3;
+      x.beginPath(); x.moveTo(-42, -23); x.lineTo(24, -23); x.lineTo(48, 0); x.lineTo(24, 23); x.lineTo(-42, 23); x.closePath(); x.fill(); x.stroke(); x.rotate(-car.a * Math.PI / 180); x.fillStyle = '#000'; x.font = 'bold 28px sans-serif'; x.textAlign = 'center'; x.fillText(n, 0, 10); x.restore(); }
+    x.fillStyle = '#000'; x.font = '22px sans-serif'; x.textAlign = 'center'; for (const t of K.texts) x.fillText(t.t, t.x, t.y);
+  };
+  const done = () => { K.used = true; draw(); S.img.grafico = c.toDataURL(); changed(); };
+  let car, line;
+  pointer(c, p => {
+    if (mode === 'penna') { line = [p]; K.lines.push(line); }
+    else if (mode === 'testo') { const t = prompt('Testo (via, segnale…)'); if (t) K.texts.push({ t, x: p[0], y: p[1] }); done(); return; }
+    else car = Object.values(K.cars).find(a => Math.hypot(a.x - p[0], a.y - p[1]) < 60);
+    return done;
+  }, p => { if (mode === 'penna') line.push(p); else if (car) [car.x, car.y] = p; draw(); });
+  const modes = el('div', { class: 'row' }, ...['muovi','penna','testo'].map(m => el('button', { class: m === mode ? 'on' : '', onclick: e => { mode = m; [...modes.children].forEach(b => b.className = ''); e.target.className = 'on'; } }, m)));
+  const sel = el('select', {}, ...['incrocio','rettilineo','a T','rotonda','vuoto'].map(r => el('option', {}, r))); sel.value = K.road; sel.onchange = () => { K.road = sel.value; done(); };
+  draw();
+  return card('13. Grafico', sel, modes, el('div', { style: 'margin-top:8px' }, c), el('div', { class: 'row' },
+    ...['A','B'].map(n => el('button', { onclick: () => { K.cars[n].a = (K.cars[n].a + 45) % 360; done(); } }, '⟳ ' + n)),
+    el('button', { onclick: () => { K.lines.pop() || K.texts.pop(); done(); } }, '↶'),
+    el('button', { class: 'pri', onclick: done }, K.used ? '✓ Inserito' : '✓ Inserisci')),
+    el('button', { onclick: () => { Object.assign(K, blank().sketch); delete S.img.grafico; changed(); render(); } }, 'Svuota'));
+}
+function signature(key, title) {
+  const c = el('canvas', { width: 600, height: 260 }), x = c.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#00205b';
+  if (S.img[key]) { const i = new Image(); i.onload = () => x.drawImage(i, 0, 0); i.src = S.img[key]; }
+  let last; pointer(c, p => { last = p; return () => { S.img[key] = c.toDataURL(); save(); }; }, p => { x.beginPath(); x.moveTo(...last); x.lineTo(...p); x.stroke(); last = p; });
+  return card(title, c, el('button', { onclick: () => { x.clearRect(0, 0, 600, 260); delete S.img[key]; save(); } }, 'Cancella'));
+}
+
+let tpl;
+async function makePdf(signed, print) {
+  tpl ||= await (await fetch('modulo.pdf')).arrayBuffer();
+  const d = { ...S.d };
+  for (const v of ['A','B']) { const n = CIRC.filter((_, i) => d[`${v}_circ${i + 1}`]).length; if (n) d[v + '_ncirc'] = String(n); d[`x${v}_targa`] ||= d[v + '_targa']; }
+  d.d_localita ||= d.luogo; d.d_data ||= d.data;
+  const img = { ...S.img }; if (!signed) { delete img.firmaA; delete img.firmaB; delete img.firmaD; }
+  const bytes = await CID.build(PDFLib, tpl, d, img);
+  return new File([bytes], `CID_${(d.data || '').replace(/\//g, '-') || 'bozza'}_${signed ? 'firmato' : 'da_firmare'}.pdf`, { type: 'application/pdf' });
+}
+function pdfBlock(signed, label, note) {
+  const out = el('div');
+  return card(label, el('small', {}, note), el('div', { class: 'row' }, el('button', { class: 'pri', onclick: async () => {
+    out.textContent = 'Creo il PDF…';
+    try { const f = await makePdf(signed), url = URL.createObjectURL(f); out.innerHTML = '';
+      const row = el('div', { class: 'row' });
+      if (navigator.canShare?.({ files: [f] })) row.append(el('button', { onclick: () => navigator.share({ files: [f] }).catch(() => {}) }, '📤 Condividi / Stampa'));
+      row.append(el('a', { class: 'btn', href: url, download: f.name }, '⬇️ Scarica')); out.append(row);
+    } catch (e) { out.textContent = 'Errore: ' + e.message; }
+  } }, 'Crea PDF')), out);
+}
+
+const STEPS = [
+['Incidente', () => { const st = el('small'); return [card('Data e luogo', el('button', { class: 'pri', onclick: () => gps(st) }, '📍 Adesso e qui'), st, ...fields('', [['data','Data'],['ora','Ora'],['luogo','Luogo']])),
+  card('Danni e feriti', yesno('feriti', 'Feriti, anche lievi'), yesno('altriveicoli', 'Danni a veicoli oltre A e B'), yesno('altrioggetti', 'Danni a oggetti diversi dai veicoli')),
+  card('Testimoni', field('testimoni1', 'Cognome, nome, indirizzo, telefono'), field('testimoni2', 'Altro testimone'))]; }],
+['Io (A)', () => [card('I miei dati', el('small', {}, 'Compilali con calma, poi salvali: restano solo su questo telefono.'), el('div', { class: 'row' },
+  el('button', { class: 'pri', onclick: () => { store.set('cid-profilo', Object.fromEntries(Object.entries(pick('A')).map(([k, v]) => ['A_' + k, v]))); alert('Profilo salvato'); } }, '💾 Salva profilo'),
+  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), scanner('A'), ...vehicle('A'),
+  (() => { const box = el('div', { id: 'qr' }); return card('Passa i miei dati con QR', el('button', { onclick: () => { try { qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s)); const q = qrcode(0, 'L'); q.addData(JSON.stringify({ cid: 1, v: pick('A') })); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); } catch { box.textContent = 'Troppi dati per un QR'; } } }, 'Mostra il mio QR'), box); })()]],
+['Altro (B)', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), ...vehicle('B')]],
+['Circostanze', () => [card('12. Circostanze', el('div', { class: 'circ' }, el('b', {}, 'A'), el('span'), el('b', {}, 'B')), ...CIRC.map((t, i) => el('div', { class: 'circ' }, toggle('A_circ' + (i + 1), String(i + 1)), el('span', {}, t), toggle('B_circ' + (i + 1), String(i + 1)))))]],
+['Urto', () => [...['A','B'].flatMap(v => [impact(v), card('Danni visibili ' + v, ...fields(v + '_', [['danni1','Danni'],['danni2','Danni (segue)']]), field(v + '_osservazioni', '14. Osservazioni ' + v + ' (breve; usa il 🎤 della tastiera)'))])]],
+['Grafico', () => [sketch()]],
+['Retro', () => [card('Autorità', yesno('d_autorita', 'Intervenute?'), el('div', { class: 'row' }, ...[['d_cc','CC'],['d_ps','P.S.'],['d_vu','VV.UU.']].map(([k, l]) => { const b = toggle(k, l); const f = b.onclick; b.onclick = () => { f(); S.d['x_' + k.slice(2)] = S.d[k]; save(); }; return b; })), field('d_comando', 'Comando di'), yesno('d_verbale', 'Redatto verbale?'), yesno('d_multe', 'Contravvenzioni?'), field('d_achi', 'A chi?'), field('d_perche', 'Perché?'),
+    el('small', {}, 'Per il foglio “Altre informazioni”:'), yesno('x_autorita', 'C’è stato intervento dell’Autorità?')),
+  ...[1,2,3].map(i => fold('Testimone ' + i, ...fields(`d_test${i}_`, [['nome','Nominativo'],['indirizzo','Indirizzo'],['tel','Telefono']]), yesno(`d_test${i}`, 'Trasportato sul veicolo assicurato?'))),
+  ...[1,2,3].map(i => fold('Persona ferita ' + i, ...fields(`d_les${i}_`, [['nome','Cognome e nome'],['lesioni','Lesioni'],['indirizzo','Indirizzo'],['tel','Telefono']]), yesno(`d_les${i}`, 'Trasportata sul veicolo assicurato?'))),
+  ...[1,2,3].map(i => fold('Cose / animali danneggiati ' + i, ...fields(`d_cose${i}_`, [['tipo','Tipo veicolo'],['targa','Targa'],['nome','Proprietario'],['indirizzo','Indirizzo'],['tel','Telefono']]))),
+  ...['A','B'].map(v => fold('Altre informazioni ' + v,
+    ...[1,2].flatMap(i => [el('h2', {}, 'Testimone ' + i), ...fields(`x${v}_test${i}_`, [['nome','Nome e cognome'],['cf','Codice fiscale'],['indirizzo','Indirizzo'],['tel','Telefono']])]),
+    el('h2', {}, 'Proprietario (se diverso)'), ...fields(`x${v}_prop_`, [['nome','Nome / denominazione'],['indirizzo','Indirizzo'],['cap','CAP'],['prov','Provincia'],['nascita','Luogo e data di nascita'],['cf','CF / P.IVA']]),
+    ...[1,2].flatMap(i => { const p = `x${v}_fer${i}_`, r = ['conducente','passeggero','pedone']; return [el('h2', {}, 'Ferito ' + i), el('div', { class: 'row' }, ...r.map(k => toggle(p + k, k, r.filter(o => o !== k).map(o => p + o)))), ...fields(p, [['nome','Nome e cognome'],['indirizzo','Indirizzo'],['nascita','Luogo e data di nascita'],['cf','Codice fiscale']]), yesno(`x${v}_fer${i}`, 'Ricovero al Pronto Soccorso?'), ...fields(p, [['ps','Nome Pronto Soccorso'],['comune','Comune']])]; }))),
+  card('Dichiarazioni', field('d_descrizione', 'Descrizione del sinistro', true), field('d_altro', 'Altre cose danneggiate', true), ...fields('d_', [['danni','Ho subito danni materiali?'],['lesioni','Lesioni?'],['risarcimento','Intendo chiedere risarcimento?'],['datadenuncia','Data della denuncia']]))]],
+['Firme e PDF', () => [card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
+  signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
+  pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
+  card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Il profilo resta.')) { S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]]
+];
+function render(top) {
+  const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));
+  const open = [...document.querySelectorAll('details')].map(d => d.open);
+  $('#main').replaceChildren(...STEPS[step][1]()); if (!top) document.querySelectorAll('details').forEach((d, i) => d.open = open[i]);
+  $('#nav .on').scrollIntoView({ inline: 'center', block: 'nearest' }); scrollTo(0, top ? 0 : y);
+}
+$('#prev').onclick = () => { if (step) { step--; render(true); } };
+$('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true); } };
+render(true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

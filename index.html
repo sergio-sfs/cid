@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CID">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>CID facile</title>
+<style>
+:root{--bg:#f2f3f5;--card:#fff;--fg:#17191c;--mut:#667;--acc:#1565c0;--line:#ccd}
+@media(prefers-color-scheme:dark){:root{--bg:#111316;--card:#1c1f24;--fg:#eee;--mut:#9aa;--acc:#4a9bf0;--line:#3a3f47}}
+*{box-sizing:border-box}body{margin:0;font:16px -apple-system,sans-serif;background:var(--bg);color:var(--fg);padding-bottom:90px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;overflow-x:auto;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 8px 8px}
+nav button{white-space:nowrap}main{padding:0 12px;max-width:640px;margin:auto}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;padding:11px 14px;display:inline-block;text-align:center}
+button.on,.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.card{background:var(--card);border-radius:12px;padding:12px;margin:10px 0}h2{font-size:17px;margin:4px 0 8px}
+label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+input,textarea,select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.row>*{flex:1}
+.circ{display:grid;grid-template-columns:48px 1fr 48px;gap:6px;align-items:center;margin:5px 0;text-align:center;font-size:14px}
+canvas{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;touch-action:none;display:block}
+small{color:var(--mut)}footer{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}footer button{flex:1}
+#qr svg,#qr img{width:100%;height:auto;background:#fff}summary{font-weight:600;padding:4px 0}
+</style></head><body>
+<nav id="nav"></nav><main id="main"></main>
+<footer><button id="prev">‹ Indietro</button><button id="next" class="pri">Avanti ›</button></footer>
+<script src="vendor/pdf-lib.min.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/jsQR.js"></script>
+<script src="vendor/zxing.js"></script><script src="vendor/ocr/tesseract.min.js"></script>
+<script src="pdf.js"></script><script src="scan.js"></script><script src="app.js"></script>
+</body></html>
