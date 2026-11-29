@@ -258,7 +258,8 @@ const STEPS = [
 ['⚙️ Opzioni', () => [card('❓ Guida', el('a', { class: 'btn', href: 'guida.html' }, 'Apri la guida')), swapCard(), shareAppCard(), sfondoCard(), backupCard(), deleteCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
 ];
 function render(top) {
-  const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));
+  const y = scrollY; const visti = new Set(S.visti || []); visti.add(STEPS[step][0]); S.visti = [...visti]; save();
+  $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : visti.has(n) ? 'visto' : '', onclick: () => { step = i; render(true); } }, n)));
   const key = d => d.closest('.card')?.querySelector('h2,summary')?.textContent + '|' + d.querySelector('summary').textContent;
   const open = new Map([...document.querySelectorAll('details')].map(d => [key(d), d.open]));
   $('#main').replaceChildren(...STEPS[step][1]()); if (!top) document.querySelectorAll('details').forEach(d => { if (open.has(key(d))) d.open = open.get(key(d)); });
