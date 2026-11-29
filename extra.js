@@ -1,5 +1,11 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.2.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.3.0'; // aggiornare insieme a V in sw.js
+// foto dei documenti: in IndexedDB, restano solo sul telefono
+let docs = [];
+const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
+  o.onsuccess = () => { const t = o.result.transaction('kv', mode), r = fn(t.objectStore('kv')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onabort = () => { o.result.close(); ko(t.error); }; }; });
+const loadDocs = async () => { try { const saved = (await idb('readonly', s => s.get('docs'))) || []; docs = [...saved, ...docs.filter(d => !saved.some(x => x.id === d.id))]; } catch (e) { console.warn(e); } };
+const saveDocs = async () => { try { await idb('readwrite', s => s.put(docs, 'docs')); } catch { alert('Foto non salvata in memoria: sparirà chiudendo l’app'); } };
 const SFONDI = { Standard: '', Blu: 'linear-gradient(160deg,#0d47a1,#64b5f6)', Verde: 'linear-gradient(160deg,#1b5e20,#81c784)', Tramonto: 'linear-gradient(160deg,#6a1b9a,#ff8a65)', Grafite: 'linear-gradient(160deg,#111,#555)' };
 function applySfondo() { document.documentElement.dataset.tema = store.get('cid-tema') || 'auto'; const v = store.get('cid-sfondo') || ''; document.querySelector('#bg').style.backgroundImage = v.startsWith('data:image/') ? `url("${v}")` : (SFONDI[v] || ''); }
 function sfondoCard() {
@@ -29,19 +35,21 @@ function parseBackup(text) {
   if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
   s.sketch.used = !!k.used;
-  return { incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
+  const documenti = (Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
+    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), img: d.img, values: strings(d.values), text: String(d.text || '') }));
+  return { documenti, incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
 }
 function backupCard() {
   const out = el('div');
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
   input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
     try { const b = parseBackup(await f.text()); if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
-      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); applySfondo(); render(); alert('Dati ripristinati');
+      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); docs = b.documenti; await saveDocs(); applySfondo(); render(); alert('Dati ripristinati');
     } catch (e) { alert('Ripristino non riuscito: ' + e.message); } };
-  return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
+  return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, foto dei documenti, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
     el('div', { class: 'row' }, el('button', { class: 'pri', onclick: () => {
       const d = new Date(), stamp = d.toLocaleDateString('sv') + '_' + d.toTimeString().slice(0, 5).replace(':', '');
-      const json = JSON.stringify({ app: 'cid', versione: APP_VERSION, salvato: d.toISOString(), incidente: S, profilo: store.get('cid-profilo'), sfondo: store.get('cid-sfondo') || '', tema: store.get('cid-tema') || 'auto' });
+      const json = JSON.stringify({ app: 'cid', versione: APP_VERSION, salvato: d.toISOString(), incidente: S, profilo: store.get('cid-profilo'), sfondo: store.get('cid-sfondo') || '', tema: store.get('cid-tema') || 'auto', documenti: docs });
       out.replaceChildren(fileActions(new File([json], `CID_backup_${stamp}.json`, { type: 'application/json' })));
     } }, 'Crea backup'), el('label', { class: 'btn' }, 'Ripristina da file', input)), out);
 }

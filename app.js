@@ -37,19 +37,40 @@ function gps(status) {
   }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
+const DOCS = [['patente','Patente'],['cie','Carta identità (retro)'],['tessera','Tessera sanitaria (barre)'],['libretto','Libretto'],['assicurazione','Assicurazione']];
+const scanStatus = {};
 function scanner(v) {
-  const out = el('div'), status = el('small');
+  const status = el('small', { id: 'st' + v }, scanStatus[v] || '');
+  const say = t => { scanStatus[v] = t; const e = $('#st' + v); if (e) e.textContent = t; };
   const run = type => async file => {
-    out.innerHTML = ''; status.textContent = 'Lettura in corso…';
+    let doc;
     try {
-      const { values, text } = await Scan.read(type, file, p => status.textContent = `Lettura ${Math.round(p * 100)}%`);
-      status.textContent = Object.keys(values).length ? 'Controlla, correggi e conferma:' : 'Nessun dato riconosciuto. Riprova con foto dritta e ben illuminata, o copia dal testo letto.';
-      const inputs = Object.entries(values).map(([k, val]) => { const i = el('input'); i.value = val; out.append(el('label', {}, ALL.find(a => a[0] === k)[1]), i); return [k, i]; });
-      if (inputs.length) out.append(el('button', { class: 'pri', onclick: () => { for (const [k, i] of inputs) if (i.value) S.d[v + '_' + k] = i.value; changed(); render(); } }, '✓ Usa questi dati'));
-      out.append(el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, text)));
-    } catch (e) { status.textContent = 'Errore di lettura: ' + (e.message || e); }
+      say('Carico la foto…');
+      doc = { id: Date.now(), v, type, img: (await Scan.load(file, 1400)).toDataURL('image/jpeg', .8), values: {}, text: '' };
+      docs.push(doc); await saveDocs(); say('Foto salvata. Lettura in corso…'); render();
+      const r = await Scan.read(type, file, p => say(`Lettura ${Math.round(p * 100)}%`));
+      if (!docs.includes(doc)) return;
+      Object.assign(doc, { values: r.values, text: r.text });
+      let n = 0; for (const [k, val] of Object.entries(r.values)) if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; n++; }
+      if (n) changed();
+      await saveDocs();
+      say(Object.keys(r.values).length ? `Letti ${Object.keys(r.values).length} dati, inseriti ${n} nei campi vuoti. Controllali qui sotto.` : 'Nessun dato riconosciuto: la foto è salvata, scrivi i dati a mano o riprova con una foto dritta e nitida.');
+      render();
+    } catch (e) { say((doc ? 'Foto salvata, ma errore di lettura: ' : 'Foto non caricata: ') + (e.message || e)); render(); }
   };
-  return card('📷 Leggi documento', el('div', { class: 'row' }, ...[['patente','Patente'],['cie','Carta identità (retro)'],['tessera','Tessera sanitaria (barre)'],['libretto','Libretto'],['assicurazione','Assicurazione']].map(([t, l]) => fileBtn(l, run(t)))), status, out);
+  const list = docs.filter(d => d.v === v).map(d => {
+    const name = DOCS.find(x => x[0] === d.type)?.[1] || 'Documento';
+    const rows = Object.entries(d.values).flatMap(([k, read]) => { const key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
+      return [field(key, label), S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
+    return el('details', { open: '' }, el('summary', {}, name), el('img', { src: d.img, alt: name, style: 'width:100%;border-radius:8px' }), ...rows,
+      d.text ? el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, d.text)) : null,
+      el('button', { onclick: async () => { if (!confirm('Eliminare la foto? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina foto'));
+  });
+  return card('📷 Documenti ' + v, el('div', { class: 'row' }, ...DOCS.map(([t, l]) => fileBtn(l, run(t)))), status, ...list);
+}
+function summary(v) {
+  const r = ALL.filter(([k]) => S.d[v + '_' + k]);
+  return card('📋 Dati inseriti ' + v, ...(r.length ? r.map(([k, l]) => el('div', {}, el('small', {}, l + ': '), S.d[v + '_' + k])) : [el('small', {}, 'Ancora nessun dato.')]));
 }
 function vehicle(v) {
   return [fold('Contraente / assicurato', ...fields(v + '_', CONTR)), fold('Veicolo', ...fields(v + '_', VEIC)),
@@ -136,9 +157,9 @@ const STEPS = [
   card('Testimoni', field('testimoni1', 'Cognome, nome, indirizzo, telefono'), field('testimoni2', 'Altro testimone'))]; }],
 ['Io (A)', () => [card('I miei dati', el('small', {}, 'Compilali con calma, poi salvali: restano solo su questo telefono.'), el('div', { class: 'row' },
   el('button', { class: 'pri', onclick: () => { store.set('cid-profilo', Object.fromEntries(Object.entries(pick('A')).map(([k, v]) => ['A_' + k, v]))); alert('Profilo salvato'); } }, '💾 Salva profilo'),
-  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), scanner('A'), ...vehicle('A'),
+  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), scanner('A'), summary('A'), ...vehicle('A'),
   (() => { const box = el('div', { id: 'qr' }); return card('Passa i miei dati con QR', el('button', { onclick: () => { try { qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s)); const q = qrcode(0, 'L'); q.addData(JSON.stringify({ cid: 1, v: pick('A') })); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); } catch { box.textContent = 'Troppi dati per un QR'; } } }, 'Mostra il mio QR'), box); })()]],
-['Altro (B)', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), ...vehicle('B')]],
+['Altro (B)', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), summary('B'), ...vehicle('B')]],
 ['Circostanze', () => [card('12. Circostanze', el('div', { class: 'circ' }, el('b', {}, 'A'), el('span'), el('b', {}, 'B')), ...CIRC.map((t, i) => el('div', { class: 'circ' }, toggle('A_circ' + (i + 1), String(i + 1)), el('span', {}, t), toggle('B_circ' + (i + 1), String(i + 1)))))]],
 ['Urto', () => [...['A','B'].flatMap(v => [impact(v), card('Danni visibili ' + v, ...fields(v + '_', [['danni1','Danni'],['danni2','Danni (segue)']]), field(v + '_osservazioni', '14. Osservazioni ' + v + ' (breve; usa il 🎤 della tastiera)'))])]],
 ['Grafico', () => [sketch()]],
@@ -155,13 +176,14 @@ const STEPS = [
 ['Firme e PDF', () => [card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
-  card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Il profilo resta.')) { S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
+  card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
 ['⚙️ Opzioni', () => [sfondoCard(), backupCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
 ];
 function render(top) {
   const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));
-  const open = [...document.querySelectorAll('details')].map(d => d.open);
-  $('#main').replaceChildren(...STEPS[step][1]()); if (!top) document.querySelectorAll('details').forEach((d, i) => d.open = open[i]);
+  const key = d => d.closest('.card')?.querySelector('h2,summary')?.textContent + '|' + d.querySelector('summary').textContent;
+  const open = new Map([...document.querySelectorAll('details')].map(d => [key(d), d.open]));
+  $('#main').replaceChildren(...STEPS[step][1]()); if (!top) document.querySelectorAll('details').forEach(d => { if (open.has(key(d))) d.open = open.get(key(d)); });
   $('#nav .on').scrollIntoView({ inline: 'center', block: 'nearest' }); scrollTo(0, top ? 0 : y);
 }
 $('#prev').onclick = () => { if (step) { step--; render(true); } };
@@ -169,4 +191,5 @@ $('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true)
 $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
 render(true);
+loadDocs().then(() => render());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

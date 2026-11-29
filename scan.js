@@ -67,5 +67,5 @@ async function qr(file) {
   for (const max of [1600, 1000, 600]) { const c = await load(file, max), d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
     const r = jsQR(d.data, c.width, c.height); if (r) return r.binaryData.length ? new TextDecoder().decode(new Uint8Array(r.binaryData)) : r.data; }
 }
-return { read, qr, parse };
+return { read, qr, parse, load };
 })();
