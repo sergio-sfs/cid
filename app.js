@@ -39,11 +39,12 @@ function gps(status) {
 
 const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Assicurazione']];
 const scanStatus = {};
+let busy = 0;
 function scanner(v) {
   const status = el('small', { id: 'st' + v }, scanStatus[v] || '');
   const say = t => { scanStatus[v] = t; const e = $('#st' + v); if (e) e.textContent = t; };
   const run = (type, lato) => async file => {
-    let saved = 0, found = 0, filled = 0;
+    let saved = 0, found = 0, filled = 0; busy++;
     try {
       say('Carico l’allegato…');
       const pages = await toImages(file);
@@ -61,6 +62,7 @@ function scanner(v) {
       }
       say(found ? `Allegato salvato. Letti ${found} dati, inseriti ${filled} nei campi vuoti. Controllali.` : 'Allegato salvato. Nessun dato letto automaticamente.');
     } catch (e) { say((saved ? 'Allegato salvato, ma errore di lettura: ' : 'Allegato non caricato: ') + (e.message || e)); }
+    finally { busy--; }
     render();
   };
   const list = docs.filter(d => d.v === v).map(d => {
@@ -195,6 +197,16 @@ $('#prev').onclick = () => { if (step) { step--; render(true); } };
 $('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true); } };
 $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
+try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
 loadDocs().then(() => render());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// aggiornamento automatico: ricarica appena la nuova versione è pronta
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, update = reg => reg?.update().catch(() => {});
+  let had = !!sw.controller, pending = false;
+  const apply = () => { if (!pending || busy || document.activeElement?.matches('input,textarea')) return;
+    pending = false; try { sessionStorage.setItem('cid-step', step); } catch {} location.reload(); };
+  sw.addEventListener('controllerchange', () => { if (had) { pending = true; apply(); } had = true; });
+  setInterval(apply, 2000);
+  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => { update(reg); document.addEventListener('visibilitychange', () => document.hidden || update(reg)); }).catch(() => {});
+}
