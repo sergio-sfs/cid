@@ -160,6 +160,10 @@ function scaduto(key) {
 }
 const scadenze = () => ['A','B'].flatMap(v => Object.entries(SCADENZE).filter(([k]) => scaduto(v + '_' + k)).map(([k, l]) => [v === 'A' ? 1 : 2, `${v}: ${l} scaduta il ${S.d[v + '_' + k]}`]));
 
+// l'indirizzo dell'agenzia di norma non coincide con quello del cliente
+const normInd = s => (s || '').toUpperCase().replace(/\b\d{5}\b/g, '').replace(/[^A-Z0-9]/g, '').replace(/N(?=\d)/g, '').replace(/(CO)+$/, '');
+const indirizziUguali = () => ['A','B'].filter(v => { const ag = normInd(S.d[v + '_ag_indirizzo']); return ag.length > 6 && ['indirizzo','c_indirizzo'].some(k => { const o = normInd(S.d[v + '_' + k]); return o.length > 6 && (o.startsWith(ag) || ag.startsWith(o)); }); });
+
 /* dati obbligatori */
 const REQ_V = ['cognome','nome','cf','indirizzo','marca','targa','compagnia','polizza','valido_dal','valido_al','c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'];
 const isRequired = k => ['data','ora','luogo'].includes(k) || (/^[AB]_/.test(k) && REQ_V.includes(k.slice(2)));
@@ -177,15 +181,19 @@ function missing() {
 }
 function missingCard() {
   const m = missing(), old = scadenze();
-  return card(m.length ? `⚠️ Mancano ${m.length} dati` : '✅ Dati principali completi', ...old.map(([s, t]) => el('button', { class: 'manca scad', onclick: () => { step = s; render(true); } }, '⏰ ' + t + ' ›')), ...m.map(([s, t]) => el('button', { class: 'manca', onclick: () => { step = s; render(true); } }, t + ' ›')), el('small', {}, 'Elenco di controllo dell’app: tocca una voce per andare alla pagina.'));
+  return card(m.length ? `⚠️ Mancano ${m.length} dati` : '✅ Dati principali completi', ...indirizziUguali().map(v => el('button', { class: 'manca scad', onclick: () => { step = v === 'A' ? 1 : 2; render(true); } }, `⚠️ ${v}: indirizzo agenzia uguale a quello di contraente o conducente ›`)), ...old.map(([s, t]) => el('button', { class: 'manca scad', onclick: () => { step = s; render(true); } }, '⏰ ' + t + ' ›')), ...m.map(([s, t]) => el('button', { class: 'manca', onclick: () => { step = s; render(true); } }, t + ' ›')), el('small', {}, 'Elenco di controllo dell’app: tocca una voce per andare alla pagina.'));
 }
+// l'anteprima resta la stessa tra un aggiornamento e l'altro, così non si perde la posizione
+let anteprima, giro = 0;
 function previewCard() {
-  const out = el('div'), say = el('small');
-  const btn = el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
-    try { const pages = await toImages(await makePdf(true), 4); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
-    catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Aggiorna anteprima');
-  setTimeout(() => btn.isConnected && btn.click(), 50);
-  return card('👁️ Anteprima modulo', btn, say, out);
+  const out = anteprima ||= el('div'), say = el('small');
+  const aggiorna = async () => { const n = ++giro; say.textContent = 'Preparo l’anteprima…';
+    try { const pages = await toImages(await makePdf(true), 4); if (n !== giro) return;
+      const nodi = pages.map((b, p) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (p + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)', onclick: e => toccaPagina(e, p, render) }));
+      await Promise.all(nodi.map(i => i.decode())); if (n !== giro) return; out.replaceChildren(...nodi); say.textContent = 'Tocca una casella per modificarla. Usa due dita per ingrandire.'; }
+    catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } };
+  aggiorna();
+  return card('👁️ Anteprima modulo', el('button', { class: 'pri', onclick: aggiorna }, 'Aggiorna anteprima'), say, out);
 }
 
 function signature(key, title) {

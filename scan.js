@@ -99,7 +99,11 @@ function parse(type, text) {
     r.targa = U.match(/\b[A-HJ-NPR-TV-Z]{2} ?\d{3} ?[A-HJ-NPR-TV-Z]{2}\b/)?.[0].replace(/ /g, '');
     r.marca = veicolo(lines); r.statoimm = 'ITALIA';
   } else if (type === 'assicurazione' || type === 'quietanza') {
-    Object.assign(r, extraAssicurazione(U, certificato(U)));
+    // il riquadro dell'agenzia non deve fornire l'indirizzo del contraente
+    const senzaAgenzia = U.replace(/LA (?:MIA|TUA) AGENZIA[^]*?(?=\n[^\n]*CONTRAENTE|$)/, '');
+    Object.assign(r, extraAssicurazione(U, certificato(senzaAgenzia)));
+    const stretto = s => (s || '').replace(/\d{5}|[^A-Z0-9]/g, '').slice(0, 14);
+    if (r.indirizzo && r.ag_indirizzo && stretto(r.indirizzo) === stretto(r.ag_indirizzo)) { delete r.indirizzo; delete r.cap; }
   } else { r.c_cf = cf; }
   for (const k in r) if (!r[k]) delete r[k];
   return r;
