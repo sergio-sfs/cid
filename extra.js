@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.15.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.16.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -109,7 +109,7 @@ function backupCard() {
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
   input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
     try { const b = parseBackup(await f.text()); if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
-      S = b.incidente; aggiornaImpatti(); save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); docs = b.documenti; await saveDocs(); applySfondo(); render(); alert('Dati ripristinati');
+      S = b.incidente; aggiornaImpatti(); blocca(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); docs = b.documenti; await saveDocs(); applySfondo(); render(); alert('Dati ripristinati');
     } catch (e) { alert('Ripristino non riuscito: ' + e.message); } };
   return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, foto dei documenti, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
     el('div', { class: 'row' }, el('button', { class: 'pri', onclick: () => {

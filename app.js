@@ -5,8 +5,33 @@ const blank = () => ({ d: {}, img: {}, impact: {}, sketch: nuovoGrafico() });
 let S = store.get('cid') || blank(), step = 0;
 if (!store.get('cid')) Object.assign(S.d, store.get('cid-profilo') || {});
 const save = () => store.set('cid', S);
-// ogni modifica annulla le firme
-function changed() { stati(); if (S.img.firmaA || S.img.firmaB || S.img.firmaD) { delete S.img.firmaA; delete S.img.firmaB; delete S.img.firmaD; alert('Dati modificati: le firme sono state annullate.'); } save(); }
+// dopo la firma i dati restano bloccati: prima pagina (firme A e B) e retro (firma denuncia) sono indipendenti
+const GRUPPI = { fronte: { firme: ['firmaA', 'firmaB'], nome: 'Prima pagina' }, retro: { firme: ['firmaD'], nome: 'Retro (pagine 2 e 3)' } };
+const isRetro = k => /^(d_|x[_AB]|sbarra)/.test(k);
+const firmato = g => GRUPPI[g].firme.some(f => S.img[f]);
+function foto(g) {
+  const d = Object.fromEntries(Object.keys(S.d).filter(k => isRetro(k) === (g === 'retro')).sort().map(k => [k, S.d[k]]));
+  return JSON.stringify(g === 'retro' ? { d } : { d, img: ['impactA', 'impactB', 'grafico'].map(k => S.img[k] || null), impact: S.impact, sketch: S.sketch });
+}
+function blocca() { S.lock ||= {}; for (const g in GRUPPI) { if (!firmato(g)) delete S.lock[g]; else S.lock[g] ||= foto(g); } save(); }
+function ripristina(g) {
+  const f = JSON.parse(S.lock[g]);
+  for (const k in S.d) if (isRetro(k) === (g === 'retro')) delete S.d[k];
+  Object.assign(S.d, f.d);
+  if (g === 'fronte') { ['impactA', 'impactB', 'grafico'].forEach((k, i) => f.img[i] ? S.img[k] = f.img[i] : delete S.img[k]); S.impact = f.impact; S.sketch = f.sketch; }
+}
+function changed() {
+  stati();
+  const bloccati = Object.keys(GRUPPI).filter(g => firmato(g) && S.lock?.[g] && foto(g) !== S.lock[g]);
+  for (const g of bloccati) ripristina(g);
+  save();
+  if (bloccati.length) setTimeout(() => { render(); alert(`🔒 ${bloccati.map(g => GRUPPI[g].nome).join(' e ')}: firmato, modifica non applicata. Per modificare premi “Sblocca e annulla firme” in alto.`); });
+}
+function lockBanner() {
+  $('#lock').replaceChildren(...Object.keys(GRUPPI).filter(firmato).map(g => el('button', { class: 'lock', onclick: () => {
+    if (!confirm(`Sbloccare “${GRUPPI[g].nome}”? Le firme relative vengono annullate e andranno rifatte.`)) return;
+    for (const f of GRUPPI[g].firme) delete S.img[f]; blocca(); render(); } }, `🔒 ${GRUPPI[g].nome} firmato – Sblocca e annulla firme`)));
+}
 const set = (k, v) => { if (v) S.d[k] = v; else delete S.d[k]; changed(); };
 
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) k.startsWith('on') ? e[k] = attrs[k] : e.setAttribute(k, attrs[k]); e.append(...kids.filter(x => x != null)); return e; };
@@ -166,8 +191,8 @@ function previewCard() {
 function signature(key, title) {
   const c = el('canvas', { width: 600, height: 260 }), x = c.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#00205b';
   if (S.img[key]) { const i = new Image(); i.onload = () => x.drawImage(i, 0, 0); i.src = S.img[key]; }
-  let last; pointer(c, p => { last = p; return () => { S.img[key] = c.toDataURL(); save(); }; }, p => { x.beginPath(); x.moveTo(...last); x.lineTo(...p); x.stroke(); last = p; });
-  return card(title, c, el('button', { onclick: () => { x.clearRect(0, 0, 600, 260); delete S.img[key]; save(); } }, 'Cancella'));
+  let last; pointer(c, p => { last = p; return () => { S.img[key] = c.toDataURL(); blocca(); lockBanner(); }; }, p => { x.beginPath(); x.moveTo(...last); x.lineTo(...p); x.stroke(); last = p; });
+  return card(title, c, el('button', { onclick: () => { x.clearRect(0, 0, 600, 260); delete S.img[key]; blocca(); lockBanner(); } }, 'Cancella'));
 }
 
 // pagina 2 (denuncia) e 3 (altre informazioni): barrate se senza dati o se richiesto
@@ -215,7 +240,7 @@ const STEPS = [
 ['Circostanze', () => [card('12. Circostanze', el('div', { class: 'circ' }, el('b', {}, 'A'), el('span'), el('b', {}, 'B')), ...CIRC.map((t, i) => el('div', { class: 'circ' }, toggle('A_circ' + (i + 1), String(i + 1)), el('span', {}, t), toggle('B_circ' + (i + 1), String(i + 1)))))]],
 ['Urto', () => [...['A','B'].flatMap(v => [impact(v), card('Danni visibili ' + v, ...fields(v + '_', [['danni1','Danni'],['danni2','Danni (segue)']]), field(v + '_osservazioni', '14. Osservazioni ' + v + ' (breve; usa il 🎤 della tastiera)'))])]],
 ['Grafico', () => [sketch()]],
-['Retro', () => [card('Autorità', yesno('d_autorita', 'Intervenute?'), el('div', { class: 'row' }, ...[['d_cc','CC'],['d_ps','P.S.'],['d_vu','VV.UU.']].map(([k, l]) => { const b = toggle(k, l); const f = b.onclick; b.onclick = () => { f(); S.d['x_' + k.slice(2)] = S.d[k]; save(); }; return b; })), field('d_comando', 'Comando di'), yesno('d_verbale', 'Redatto verbale?'), yesno('d_multe', 'Contravvenzioni?'), field('d_achi', 'A chi?'), field('d_perche', 'Perché?'),
+['Retro', () => [card('Autorità', yesno('d_autorita', 'Intervenute?'), el('div', { class: 'row' }, ...[['d_cc','CC'],['d_ps','P.S.'],['d_vu','VV.UU.']].map(([k, l]) => { const b = toggle(k, l); const f = b.onclick; b.onclick = () => { f(); if (S.d[k]) S.d['x_' + k.slice(2)] = true; else delete S.d['x_' + k.slice(2)]; changed(); }; return b; })), field('d_comando', 'Comando di'), yesno('d_verbale', 'Redatto verbale?'), yesno('d_multe', 'Contravvenzioni?'), field('d_achi', 'A chi?'), field('d_perche', 'Perché?'),
     el('small', {}, 'Per il foglio “Altre informazioni”:'), yesno('x_autorita', 'C’è stato intervento dell’Autorità?')),
   ...[1,2,3].map(i => fold('Testimone ' + i, ...fields(`d_test${i}_`, [['nome','Nominativo'],['indirizzo','Indirizzo'],['tel','Telefono']]), yesno(`d_test${i}`, 'Trasportato sul veicolo assicurato?'))),
   ...[1,2,3].map(i => fold('Persona ferita ' + i, ...fields(`d_les${i}_`, [['nome','Cognome e nome'],['lesioni','Lesioni'],['indirizzo','Indirizzo'],['tel','Telefono']]), yesno(`d_les${i}`, 'Trasportata sul veicolo assicurato?'))),
@@ -226,7 +251,7 @@ const STEPS = [
     ...[1,2].flatMap(i => { const p = `x${v}_fer${i}_`, r = ['conducente','passeggero','pedone']; return [el('h2', {}, 'Ferito ' + i), el('div', { class: 'row' }, ...r.map(k => toggle(p + k, k, r.filter(o => o !== k).map(o => p + o)))), ...fields(p, [['nome','Nome e cognome'],['indirizzo','Indirizzo'],['nascita','Luogo e data di nascita'],['cf','Codice fiscale']]), yesno(`x${v}_fer${i}`, 'Ricovero al Pronto Soccorso?'), ...fields(p, [['ps','Nome Pronto Soccorso'],['comune','Comune']])]; }))),
   card('Dichiarazioni', field('d_descrizione', 'Descrizione del sinistro', true), field('d_altro', 'Altre cose danneggiate', true), ...fields('d_', [['danni','Ho subito danni materiali?'],['lesioni','Lesioni?'],['risarcimento','Intendo chiedere risarcimento?'],['datadenuncia','Data della denuncia']]))]],
 ['Anteprima', () => [missingCard(), pagineCard(), previewCard()]],
-['Firme e PDF', () => [missingCard(), pagineCard(), card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
+['Firme e PDF', () => [missingCard(), pagineCard(), card('', el('small', {}, 'Controllate i dati prima di firmare. Dopo la firma i dati restano bloccati finché non li sbloccate. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
   card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
@@ -237,6 +262,7 @@ function render(top) {
   const key = d => d.closest('.card')?.querySelector('h2,summary')?.textContent + '|' + d.querySelector('summary').textContent;
   const open = new Map([...document.querySelectorAll('details')].map(d => [key(d), d.open]));
   $('#main').replaceChildren(...STEPS[step][1]()); if (!top) document.querySelectorAll('details').forEach(d => { if (open.has(key(d))) d.open = open.get(key(d)); });
+  lockBanner();
   $('#nav .on').scrollIntoView({ inline: 'center', block: 'nearest' }); scrollTo(0, top ? 0 : y);
 }
 $('#prev').onclick = () => { if (step) { step--; render(true); } };
@@ -244,6 +270,7 @@ $('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true)
 $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
 aggiornaImpatti();
+blocca();
 try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
 { const prima = JSON.stringify(S.d); completa('A'); completa('B'); stati(); if (prima !== JSON.stringify(S.d)) { changed(); render(); } }
