@@ -17,7 +17,7 @@ const fields = (prefix, list) => list.map(([k, l]) => field(prefix + k, l));
 function toggle(key, label, others = []) { const b = el('button', {}, label); b.dataset.k = key; if (S.d[key]) b.className = 'on';
   b.onclick = () => { const on = !S.d[key]; for (const o of others) { delete S.d[o]; document.querySelector(`[data-k="${o}"]`)?.classList.remove('on'); } set(key, on); b.classList.toggle('on', on); }; return b; }
 const yesno = (base, label) => el('div', {}, el('label', {}, label), el('div', { class: 'row' }, toggle(base + '_no', 'No', [base + '_si']), toggle(base + '_si', 'Sì', [base + '_no'])));
-const fileBtn = (label, fn) => { const i = el('input', { type: 'file', accept: 'image/*', hidden: '' }); i.onchange = async () => { if (i.files[0]) await fn(i.files[0]); i.value = ''; }; return el('label', { class: 'btn' }, label, i); };
+const fileBtn = (label, fn, accept = 'image/*') => { const i = el('input', { type: 'file', accept, hidden: '' }); i.onchange = async () => { if (i.files[0]) await fn(i.files[0]); i.value = ''; }; return el('label', { class: 'btn' }, label, i); };
 
 const CONTR = [['cognome','Cognome'],['nome','Nome'],['cf','Codice fiscale / P.IVA'],['indirizzo','Indirizzo (comune, prov., via, n.)'],['cap','CAP'],['stato','Stato'],['tel','Telefono / e-mail']];
 const VEIC = [['marca','Marca, tipo'],['targa','Targa'],['statoimm','Stato immatricolazione'],['rim_targa','Targa rimorchio'],['rim_statoimm','Stato immatr. rimorchio']];
@@ -43,31 +43,35 @@ function scanner(v) {
   const status = el('small', { id: 'st' + v }, scanStatus[v] || '');
   const say = t => { scanStatus[v] = t; const e = $('#st' + v); if (e) e.textContent = t; };
   const run = (type, lato) => async file => {
-    let doc;
+    let saved = 0, found = 0, filled = 0;
     try {
-      say('Carico la foto…');
-      doc = { id: Date.now(), v, type, lato, img: (await Scan.load(file, 1400)).toDataURL('image/jpeg', .8), values: {}, text: '' };
-      docs.push(doc); await saveDocs(); say('Foto salvata. Lettura in corso…'); render();
-      if (type === 'patente' && lato === 'retro') { say('Retro patente salvato.'); render(); return; }
-      const r = await Scan.read(type, file, p => say(`Lettura ${Math.round(p * 100)}%`));
-      if (!docs.includes(doc)) return;
-      Object.assign(doc, { values: r.values, text: r.text });
-      let n = 0; for (const [k, val] of Object.entries(r.values)) if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; n++; }
-      if (n) changed();
-      await saveDocs();
-      say(Object.keys(r.values).length ? `Letti ${Object.keys(r.values).length} dati, inseriti ${n} nei campi vuoti. Controllali qui sotto.` : 'Nessun dato riconosciuto: la foto è salvata, scrivi i dati a mano o riprova con una foto dritta e nitida.');
-      render();
-    } catch (e) { say((doc ? 'Foto salvata, ma errore di lettura: ' : 'Foto non caricata: ') + (e.message || e)); render(); }
+      say('Carico l’allegato…');
+      const pages = await toImages(file);
+      for (const [n, page] of pages.entries()) {
+        const doc = { id: Date.now() + n, v, type, lato, pagina: pages.length > 1 ? n + 1 : 0, img: (await Scan.load(page, 1600)).toDataURL('image/jpeg', .8), values: {}, text: '' };
+        docs.push(doc); await saveDocs(); saved++; render();
+        if (type === 'patente' && lato === 'retro') continue;
+        say(`Allegato salvato. Lettura ${n + 1}/${pages.length}…`);
+        const r = await Scan.read(type, page, p => say(`Lettura ${n + 1}/${pages.length}: ${Math.round(p * 100)}%`));
+        if (!docs.includes(doc)) return say('');
+        Object.assign(doc, { values: r.values, text: r.text });
+        let added = 0; for (const [k, val] of Object.entries(r.values)) { found++; if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; added++; } }
+        if (added) { filled += added; changed(); }
+        await saveDocs();
+      }
+      say(found ? `Allegato salvato. Letti ${found} dati, inseriti ${filled} nei campi vuoti. Controllali.` : 'Allegato salvato. Nessun dato letto automaticamente.');
+    } catch (e) { say((saved ? 'Allegato salvato, ma errore di lettura: ' : 'Allegato non caricato: ') + (e.message || e)); }
+    render();
   };
   const list = docs.filter(d => d.v === v).map(d => {
-    const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + d.lato : '');
+    const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + (d.lato === 'completo' ? 'fronte+retro' : d.lato) : '') + (d.pagina ? ' p.' + d.pagina : '');
     const rows = Object.entries(d.values).flatMap(([k, read]) => { const key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
       return [field(key, label), S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
     return el('details', { open: '' }, el('summary', {}, name), el('img', { src: d.img, alt: name, style: 'width:100%;border-radius:8px' }), ...rows,
       d.text ? el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, d.text)) : null,
-      el('button', { onclick: async () => { if (!confirm('Eliminare la foto? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina foto'));
+      el('button', { onclick: async () => { if (!confirm('Eliminare l’allegato? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina allegato'));
   });
-  return card('📷 Documenti ' + v, ...DOCS.map(([t, l]) => el('div', {}, el('label', {}, l), el('div', { class: 'row' }, ...['fronte','retro'].map(s => fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === s) ? '✅ ' : '📷 ') + s[0].toUpperCase() + s.slice(1), run(t, s)))))), status, ...list);
+  return card('📷 Documenti ' + v, ...DOCS.map(([t, l]) => el('div', {}, el('label', {}, l), el('div', { class: 'row' }, ...['fronte','retro'].map(s => fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === s) ? '✅ ' : '📷 ') + s[0].toUpperCase() + s.slice(1), run(t, s))), fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === 'completo') ? '✅ ' : '📎 ') + 'Fronte+retro (PDF o immagine)', run(t, 'completo'), 'image/*,application/pdf,.pdf')))), status, ...list);
 }
 function summary(v) {
   const r = ALL.filter(([k]) => S.d[v + '_' + k]);
@@ -178,7 +182,7 @@ const STEPS = [
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
   card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
-['⚙️ Opzioni', () => [sfondoCard(), backupCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
+['⚙️ Opzioni', () => [sfondoCard(), backupCard(), deleteCard(), card('Informazioni', el('small', {}, 'CID facile – versione ' + APP_VERSION))]]
 ];
 function render(top) {
   const y = scrollY; $('#nav').replaceChildren(...STEPS.map(([n], i) => el('button', { class: i === step ? 'on' : '', onclick: () => { step = i; render(true); } }, n)));
