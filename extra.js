@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.12.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.13.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -75,10 +75,12 @@ function parseBackup(text) {
   const strings = (o, ok = () => true) => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([, v]) => (typeof v === 'string' && ok(v)) || v === true));
   const s = blank(), i = j.incidente, num = Number.isFinite, pt = p => Array.isArray(p) && num(p[0]) && num(p[1]);
   s.d = strings(i.d); s.img = strings(i.img, v => v.startsWith?.('data:image/png;base64,'));
-  for (const v of ['A', 'B']) { const p = i.impact?.[v]; if (Array.isArray(p) && p.length === 4 && p.every(num)) s.impact[v] = p; const c = i.sketch?.cars?.[v]; if (c && num(c.x) && num(c.y) && num(c.a)) s.sketch.cars[v] = { x: c.x, y: c.y, a: c.a }; }
+  for (const v of ['A', 'B']) { const p = i.impact?.[v]; if (Array.isArray(p) && p.length === 4 && p.every(num)) s.impact[v] = p; const c = i.sketch?.cars?.[v]; if (c && num(c.x) && num(c.y) && num(c.a)) s.sketch.cars[v] = { x: c.x, y: c.y, a: c.a, m: MEZZI.includes(c.m) ? c.m : 'auto' }; }
   const k = i.sketch || {}; if (typeof k.road === 'string') s.sketch.road = k.road;
   if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
+  if (Array.isArray(k.arrows)) s.sketch.arrows = k.arrows.filter(l => Array.isArray(l) && l.length === 2 && l.every(pt));
+  if (Array.isArray(k.items)) s.sketch.items = k.items.filter(o => Object.hasOwn(OGGETTI, o?.k) && num(o.x) && num(o.y)).map(o => ({ k: o.k, x: o.x, y: o.y, a: num(o.a) ? o.a : 0 }));
   s.sketch.used = !!k.used;
   const documenti = compatta((Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
     .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || ''), testo: String(d.testo || ''), altre: (Array.isArray(d.altre) ? d.altre : []).filter(x => typeof x === 'string' && x.startsWith('data:image/jpeg;base64,')), testi: (Array.isArray(d.testi) ? d.testi : []).map(String) })));

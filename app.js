@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert('Memoria piena: dati non salvati'); } } };
-const blank = () => ({ d: {}, img: {}, impact: {}, sketch: { road: 'incrocio', cars: { A: { x: 330, y: 180, a: 0 }, B: { x: 530, y: 120, a: 90 } }, lines: [], texts: [], used: false } });
+const blank = () => ({ d: {}, img: {}, impact: {}, sketch: nuovoGrafico() });
 let S = store.get('cid') || blank(), step = 0;
 if (!store.get('cid')) Object.assign(S.d, store.get('cid-profilo') || {});
 const save = () => store.set('cid', S);
@@ -161,52 +161,6 @@ function previewCard() {
     catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Mostra anteprima'), say, out);
 }
 
-/* disegno */
-function pointer(c, down, move) { let on = false; const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  let up; c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); up = down(pos(e)); }; c.onpointermove = e => on && move(pos(e)); c.onpointerup = c.onpointercancel = () => { if (on) { on = false; up && up(); } }; }
-const sil = new Image(); sil.src = 'sagome.png';
-function impact(v) {
-  const c = el('canvas', { width: 591, height: 294 }), x = c.getContext('2d');
-  const arrow = () => { const p = S.impact[v]; if (!p) return; const a = Math.atan2(p[1] - p[3], p[0] - p[2]); x.strokeStyle = x.fillStyle = '#d00'; x.lineWidth = 7;
-    x.beginPath(); x.moveTo(p[2], p[3]); x.lineTo(p[0], p[1]); x.stroke(); x.beginPath(); x.moveTo(p[0], p[1]); for (const s of [-.45, .45]) x.lineTo(p[0] - 30 * Math.cos(a + s), p[1] - 30 * Math.sin(a + s)); x.fill(); };
-  const draw = () => { x.clearRect(0, 0, 591, 294); x.drawImage(sil, 0, 0, 591, 294); arrow(); };
-  const export_ = () => { x.clearRect(0, 0, 591, 294); arrow(); S.img['impact' + v] = c.toDataURL(); draw(); changed(); };
-  let st; pointer(c, p => { st = p; return () => { const q = S.impact[v]; if (!q || Math.hypot(q[0] - q[2], q[1] - q[3]) < 15) { delete S.impact[v]; delete S.img['impact' + v]; draw(); changed(); } else export_(); }; },
-    p => { S.impact[v] = [p[0], p[1], st[0], st[1]]; draw(); });
-  sil.complete ? draw() : sil.addEventListener('load', draw);
-  return card('Punto d’urto ' + v, el('small', {}, 'Trascina il dito: la punta della freccia sul punto colpito.'), c);
-}
-let mode = 'muovi';
-function sketch() {
-  const K = S.sketch, c = el('canvas', { width: 860, height: 298 }), x = c.getContext('2d');
-  const road = (a, b, w, h) => { x.fillStyle = '#ddd'; x.fillRect(a, b, w, h); };
-  const draw = () => {
-    x.fillStyle = '#fff'; x.fillRect(0, 0, 860, 298);
-    if (K.road !== 'vuoto') { road(0, 90, 860, 120); if (K.road === 'incrocio') road(370, 0, 120, 298); if (K.road === 'a T') road(370, 150, 120, 148);
-      if (K.road === 'rotonda') { road(370, 0, 120, 298); x.fillStyle = '#ddd'; x.beginPath(); x.arc(430, 150, 140, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(430, 150, 50, 0, 7); x.fill(); x.strokeStyle = '#555'; x.stroke(); }
-      else { x.setLineDash([18, 14]); x.strokeStyle = '#777'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 150); x.lineTo(K.road === 'rettilineo' ? 860 : 370, 150); if (K.road !== 'rettilineo') { x.moveTo(490, 150); x.lineTo(860, 150); } x.stroke(); x.setLineDash([]); } }
-    x.strokeStyle = '#111'; x.lineWidth = 4; x.lineCap = 'round'; for (const l of K.lines) { x.beginPath(); l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); }
-    for (const [n, car] of Object.entries(K.cars)) { x.save(); x.translate(car.x, car.y); x.rotate(car.a * Math.PI / 180); x.fillStyle = n === 'A' ? '#5aaae0' : '#eeea00'; x.strokeStyle = '#000'; x.lineWidth = 3;
-      x.beginPath(); x.moveTo(-42, -23); x.lineTo(24, -23); x.lineTo(48, 0); x.lineTo(24, 23); x.lineTo(-42, 23); x.closePath(); x.fill(); x.stroke(); x.rotate(-car.a * Math.PI / 180); x.fillStyle = '#000'; x.font = 'bold 28px sans-serif'; x.textAlign = 'center'; x.fillText(n, 0, 10); x.restore(); }
-    x.fillStyle = '#000'; x.font = '22px sans-serif'; x.textAlign = 'center'; for (const t of K.texts) x.fillText(t.t, t.x, t.y);
-  };
-  const done = () => { K.used = true; draw(); S.img.grafico = c.toDataURL(); changed(); };
-  let car, line;
-  pointer(c, p => {
-    if (mode === 'penna') { line = [p]; K.lines.push(line); }
-    else if (mode === 'testo') { const t = prompt('Testo (via, segnale…)'); if (t) K.texts.push({ t, x: p[0], y: p[1] }); done(); return; }
-    else car = Object.values(K.cars).find(a => Math.hypot(a.x - p[0], a.y - p[1]) < 60);
-    return done;
-  }, p => { if (mode === 'penna') line.push(p); else if (car) [car.x, car.y] = p; draw(); });
-  const modes = el('div', { class: 'row' }, ...['muovi','penna','testo'].map(m => el('button', { class: m === mode ? 'on' : '', onclick: e => { mode = m; [...modes.children].forEach(b => b.className = ''); e.target.className = 'on'; } }, m)));
-  const sel = el('select', {}, ...['incrocio','rettilineo','a T','rotonda','vuoto'].map(r => el('option', {}, r))); sel.value = K.road; sel.onchange = () => { K.road = sel.value; done(); };
-  draw();
-  return card('13. Grafico', sel, modes, el('div', { style: 'margin-top:8px' }, c), el('div', { class: 'row' },
-    ...['A','B'].map(n => el('button', { onclick: () => { K.cars[n].a = (K.cars[n].a + 45) % 360; done(); } }, '⟳ ' + n)),
-    el('button', { onclick: () => { K.lines.pop() || K.texts.pop(); done(); } }, '↶'),
-    el('button', { class: 'pri', onclick: done }, K.used ? '✓ Inserito' : '✓ Inserisci')),
-    el('button', { onclick: () => { Object.assign(K, blank().sketch); delete S.img.grafico; changed(); render(); } }, 'Svuota'));
-}
 function signature(key, title) {
   const c = el('canvas', { width: 600, height: 260 }), x = c.getContext('2d'); x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#00205b';
   if (S.img[key]) { const i = new Image(); i.onload = () => x.drawImage(i, 0, 0); i.src = S.img[key]; }
