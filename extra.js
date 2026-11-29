@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.7.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.8.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -15,6 +15,14 @@ function sfondoCard() {
     el('div', { class: 'row' }, fileBtn('📷 Scegli una tua foto', async f => { try { const url = URL.createObjectURL(f), i = new Image(); i.src = url; await i.decode(); const s = Math.min(1, 1200 / Math.max(i.width, i.height)), c = el('canvas', { width: Math.round(i.width * s), height: Math.round(i.height * s) });
       c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); pickBg(c.toDataURL('image/jpeg', .75)); } catch { alert('Immagine non leggibile'); } })));
 }
+// righe di testo di una pagina PDF; due spazi separano le colonne
+function testoPdf(items) {
+  const rows = [];
+  for (const t of items.filter(t => t.str.trim()).sort((a, b) => b.transform[5] - a.transform[5])) {
+    const row = rows.find(r => Math.abs(r.y - t.transform[5]) < 3); row ? row.items.push(t) : rows.push({ y: t.transform[5], items: [t] });
+  }
+  return rows.map(r => { let end; return r.items.sort((a, b) => a.transform[4] - b.transform[4]).map(t => { const x = t.transform[4], sep = end === undefined ? '' : x - end > 8 ? '  ' : x - end > 1 ? ' ' : ''; end = x + t.width; return sep + t.str; }).join(''); }).join('\n');
+}
 // immagini così come sono; i PDF diventano una immagine per pagina
 async function toImages(file, max = 4) {
   if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return [file];
@@ -24,10 +32,12 @@ async function toImages(file, max = 4) {
     const pdf = await task.promise, out = [];
     if (max === 4 && pdf.numPages > 4) alert('Il PDF ha più di 4 pagine: carico le prime 4.');
     for (let n = 1; n <= Math.min(max, pdf.numPages); n++) {
-      const page = await pdf.getPage(n), base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: 1600 / Math.max(base.width, base.height) });
+      const page = await pdf.getPage(n), base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: 2600 / Math.max(base.width, base.height) });
       const c = el('canvas', { width: Math.round(viewport.width), height: Math.round(viewport.height) });
       await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
-      out.push(await new Promise(r => c.toBlob(r, 'image/png')));
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      blob.testo = testoPdf((await page.getTextContent()).items);
+      out.push(blob);
     }
     return out;
   } finally { await task.destroy(); }
@@ -60,7 +70,7 @@ function parseBackup(text) {
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
   s.sketch.used = !!k.used;
   const documenti = (Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
-    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || '') }));
+    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || ''), testo: String(d.testo || '') }));
   return { documenti, incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
 }
 function backupCard() {

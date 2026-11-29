@@ -40,7 +40,7 @@ function gps(status) {
   }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
-const ATTESI = { patente: ['c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'], cie: ['c_cognome','c_nome','c_nascita','c_cf'], tessera: ['c_cf'], libretto: ['marca','targa','statoimm'], assicurazione: ['compagnia','polizza','valido_dal','valido_al'] };
+const ATTESI = { patente: ['c_cognome','c_nome','c_nascita','patente','categoria','patente_scad'], cie: ['c_cognome','c_nome','c_nascita','c_cf'], tessera: ['c_cf'], libretto: ['marca','targa','statoimm'], assicurazione: ['cognome','nome','cf','indirizzo','cap','targa','compagnia','polizza','valido_dal','valido_al'] };
 const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Assicurazione']];
 const scanStatus = {};
 let busy = 0;
@@ -53,7 +53,7 @@ function scanner(v) {
       say('Carico l’allegato…');
       const pages = await toImages(file);
       for (const [n, page] of pages.entries()) {
-        const doc = { id: Date.now() + n, v, type, lato, pagina: pages.length > 1 ? n + 1 : 0, img: (await Scan.load(page, 1600)).toDataURL('image/jpeg', .8), values: {}, text: '' };
+        const doc = { id: Date.now() + n, v, type, lato, pagina: pages.length > 1 ? n + 1 : 0, img: (await Scan.load(page, 2200)).toDataURL('image/jpeg', .82), values: {}, text: '', testo: page.testo || '' };
         docs.push(doc); await saveDocs(); saved++; render();
         if (type === 'patente' && lato === 'retro') continue;
         say(`Allegato salvato. Lettura ${n + 1}/${pages.length}…`);
@@ -70,7 +70,7 @@ function scanner(v) {
     render();
   };
   const reread = async d => { busy++;
-    try { say('Rilettura…'); const blob = await (await fetch(d.img)).blob(), r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`));
+    try { say('Rilettura…'); const blob = await (await fetch(d.img)).blob(); blob.testo = d.testo; const r = await Scan.read(d.type, blob, p => say(`Rilettura ${Math.round(p * 100)}%`));
       d.values = r.values; d.text = r.text; let n = 0; for (const [k, val] of Object.entries(r.values)) if (!S.d[v + '_' + k]) { S.d[v + '_' + k] = val; n++; }
       if (n) changed(); await saveDocs(); say(`Riletti ${Object.keys(r.values).length} dati, inseriti ${n}.`);
     } catch (e) { say('Errore di lettura: ' + (e.message || e)); } finally { busy--; } render(); };

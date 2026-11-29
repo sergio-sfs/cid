@@ -12,7 +12,7 @@ async function ocr(img, progress) {
   return (await worker.recognize(img)).data.text;
 }
 // foto -> canvas ridimensionato in grigio
-async function load(file, max = 2000) {
+async function load(file, max = 2600) {
   const url = URL.createObjectURL(file), i = new Image(); i.src = url; await i.decode();
   const s = Math.min(1, max / Math.max(i.width, i.height)), c = document.createElement('canvas');
   c.width = i.width * s; c.height = i.height * s; const x = c.getContext('2d'); x.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); return c;
@@ -31,6 +31,30 @@ function veicolo(lines) {
   let marca = code(1); const modello = code(3);
   if (!marca) for (const l of lines) { const b = MARCHE.find(b => new RegExp(`(?:^|[^A-Z])${b}(?![A-Z])`).test(l)); if (b) { marca = b; break; } }
   return [marca, modello && !marca?.includes(modello) ? modello : ''].filter(Boolean).join(' ') || undefined;
+}
+// certificato di assicurazione: contraente, polizza, periodo
+function certificato(U) {
+  const r = {}, cells = U.split(/\n|\t| {2,}/).map(s => s.replace(/\s+(TIPO VEICOLO|AUTOVETTURA|AUTOCARRO|TARGA|CODICE|COD\.|[A-Z]{6}\d{2}[A-Z]).*$/, '').trim()).filter(Boolean), flat = U.replace(/\s+/g, ' ');
+  r.compagnia = COMP.find(c => flat.includes(c.toUpperCase()));
+  r.polizza = flat.match(/\b\d{1,3}\/\d{6,12}\b/)?.[0] || U.match(/POLIZZA[ \t]*(?:N[.°RO]*)?[ \t]*[:.]?[ \t]*([A-Z0-9\/\-]*\d[A-Z0-9\/\-]{3,})/)?.[1];
+  const D = '(\\d{2})\\D{1,3}(\\d{2})\\D{1,3}(20\\d{2})';
+  const card = flat.match(/\b(\d{2}) (\d{2}) (20\d{2}) (\d{2}) (\d{2}) (20\d{2})\b/);
+  const per = card || flat.match(new RegExp('(?:PERIODO|DALLE ORE|VALID)[^]{0,160}?' + D + '[^]{0,60}?' + D));
+  if (per) { r.valido_dal = per.slice(1, 4).join('/'); r.valido_al = per.slice(4, 7).join('/'); }
+  r.targa = (U.match(/TARGA[^\n]*\n?[^\n]*?\b([A-Z]{2} ?\d{3} ?[A-Z]{2})\b/)?.[1] || U.match(/\b[A-Z]{2} ?\d{3} ?[A-Z]{2}\b/)?.[0])?.replace(/ /g, '');
+  r.cf = flat.match(new RegExp(CF.source))?.[0];
+  // indirizzo del contraente (si scarta la sede della compagnia)
+  const sede = /STALINGRADO|BOLOGNA|SEDE|REGISTRO|CAPITALE|@|WWW/;
+  const via = cells.findIndex(c => /^(VIA|VIALE|V\.LE|PIAZZA|P\.ZA|CORSO|C\.SO|LARGO|VICOLO|STRADA|LOCALIT)\b.*\d/.test(c) && !sede.test(c));
+  const city = cells.slice(Math.max(via, 0)).map(c => c.match(/^(\d{5})\s+([A-ZÀ-Ù' .]+?)\s*\(?\b([A-Z]{2})\b\)?/)).find(m => m && !sede.test(m[0]));
+  if (city) r.cap = city[1];
+  if (via >= 0) r.indirizzo = cells[via] + (city ? `, ${city[2]} (${city[3]})` : '');
+  const isName = s => /^[A-ZÀ-Ù']{2,}( [A-ZÀ-Ù']{2,}){1,4}$/.test(s) && !/CONTRAENTE|PROPRIETARIO|ASSICURA|CODICE|VEICOLO|DOMICILIO|AGENZIA|UNIPOL|CARTA/.test(s);
+  let name = cells.map(c => c.match(/^PROPRIETARIO\s+(.+)/)?.[1]).find(s => s && isName(s));
+  for (let i = via - 1; i >= 0 && i >= via - 4; i--) if (isName(cells[i])) { name = cells[i]; break; }
+  if (name) { const p = name.split(' '), n = /^(DE|DI|DA|DEL|DELLA|LO|LA|LI|SAN|VAN)$/.test(p[0]) && p.length > 2 ? 2 : 1; r.cognome = p.slice(0, n).join(' '); r.nome = p.slice(n).join(' '); }
+  if (r.polizza) { const after = U.slice(U.indexOf(r.polizza) + r.polizza.length).split('\n')[0].trim(); if (/^[A-ZÀ-Ù' ]{3,30}$/.test(after)) r.ag_nome = after; }
+  return r;
 }
 // restituisce chiavi senza prefisso del veicolo
 function parse(type, text) {
@@ -57,16 +81,14 @@ function parse(type, text) {
     r.targa = U.match(/\b[A-HJ-NPR-TV-Z]{2} ?\d{3} ?[A-HJ-NPR-TV-Z]{2}\b/)?.[0].replace(/ /g, '');
     r.marca = veicolo(lines); r.statoimm = 'ITALIA';
   } else if (type === 'assicurazione') {
-    r.compagnia = COMP.find(c => U.includes(c.toUpperCase()));
-    r.polizza = after(/POLIZZA\s*(?:N[.°RO]*)?\s*[:.]?\s*([A-Z0-9/\-]*\d[A-Z0-9/\-]{3,})/);
-    const d = dates(U).sort((a, b) => a.split('/').reverse().join('').localeCompare(b.split('/').reverse().join('')));
-    if (d.length > 1) { r.valido_dal = d[0]; r.valido_al = d[d.length - 1]; }
-    r.targa = U.match(/\b[A-Z]{2} ?\d{3} ?[A-Z]{2}\b/)?.[0].replace(/ /g, '');
+    Object.assign(r, certificato(U));
   } else { r.c_cf = cf; }
   for (const k in r) if (!r[k]) delete r[k];
   return r;
 }
 async function read(type, file, progress) {
+  // PDF con testo vero: nessun bisogno di riconoscimento ottico
+  if (file.testo && file.testo.length > 80 && type !== 'tessera') { const values = parse(type, file.testo); if (Object.keys(values).length) return { values, text: file.testo }; }
   const c = await load(file);
   if (type === 'tessera') {
     try { const rd = new ZXing.BrowserMultiFormatReader(new Map([[ZXing.DecodeHintType.TRY_HARDER, true]]));
