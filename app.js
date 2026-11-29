@@ -156,8 +156,8 @@ function missingCard() {
 }
 function previewCard() {
   const out = el('div'), say = el('small');
-  return card('👁️ Anteprima modulo', el('small', {}, pagineVuote().length ? 'Pagine senza dati, barrate: ' + pagineVuote().map(p => p + 1).join(' e ') + '. ' : ''), el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
-    try { const pages = await toImages(await makePdf(true), 3); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
+  return card('👁️ Anteprima modulo', el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
+    try { const pages = await toImages(await makePdf(true), 4); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
     catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Mostra anteprima'), say, out);
 }
 
@@ -168,10 +168,16 @@ function signature(key, title) {
   return card(title, c, el('button', { onclick: () => { x.clearRect(0, 0, 600, 260); delete S.img[key]; save(); } }, 'Cancella'));
 }
 
-// pagina 2 (denuncia) e 3 (altre informazioni) senza dati inseriti
-function pagineVuote() {
-  const keys = Object.keys(S.d).filter(k => S.d[k]);
-  return [[1, keys.some(k => k.startsWith('d_')) || !!S.img.firmaD], [2, keys.some(k => /^x[_AB]/.test(k))]].filter(([, usata]) => !usata).map(([p]) => p);
+// pagina 2 (denuncia) e 3 (altre informazioni): barrate se senza dati o se richiesto
+const datiPagina = p => Object.keys(S.d).filter(k => S.d[k] && (p === 1 ? k.startsWith('d_') : /^x[_AB]/.test(k)));
+const pagineVuote = () => [1, 2].filter(p => S.d['sbarra' + (p + 1)] || !datiPagina(p).length);
+const NOMI = { autorita: 'autorità', cc: 'CC', ps: 'P.S.', vu: 'VV.UU.', verbale: 'verbale', multe: 'contravvenzioni', test: 'testimone', les: 'ferito', cose: 'cose/animali', fer: 'ferito', prop: 'proprietario', datadenuncia: 'data denuncia' };
+const descrivi = k => k.replace(/^d_|^x_?/, '').split('_').map(t => { const m = t.match(/^([a-z]+?)(\d?)$/); return m && NOMI[m[1]] ? NOMI[m[1]] + (m[2] ? ' ' + m[2] : '') : t; }).join(' ');
+function pagineCard() {
+  return card('Pagine 2 e 3', ...[1, 2].map(p => { const n = p + 1, k = datiPagina(p), forza = !!S.d['sbarra' + n], barrata = forza || !k.length;
+    return el('div', {}, el('label', {}, `Pagina ${n}: ${barrata ? 'BARRATA' : 'non barrata, perché contiene: ' + k.map(descrivi).join(', ')}`),
+      k.length ? el('button', { onclick: () => { set('sbarra' + n, !forza); render(); } }, forza ? `Ripristina i dati di pagina ${n}` : `Barra comunque pagina ${n}`) : null); }),
+    el('small', {}, 'Una pagina barrata esce senza i suoi dati, che restano salvati nell’app.'));
 }
 let tpl;
 async function makePdf(signed, print) {
@@ -179,9 +185,10 @@ async function makePdf(signed, print) {
   const d = { ...S.d };
   for (const v of ['A','B']) { const n = CIRC.filter((_, i) => d[`${v}_circ${i + 1}`]).length; if (n) d[v + '_ncirc'] = String(n); d[`x${v}_targa`] ||= d[v + '_targa']; }
   const barra = pagineVuote();
+  for (const p of barra) for (const k of datiPagina(p)) delete d[k];
   if (!barra.includes(1)) { d.d_localita ||= d.luogo; d.d_data ||= d.data; }
   if (barra.includes(2)) for (const v of ['A','B']) delete d[`x${v}_targa`];
-  const img = { ...S.img, barra }; if (!signed) { delete img.firmaA; delete img.firmaB; delete img.firmaD; }
+  const img = { ...S.img, barra }; if (barra.includes(1)) delete img.firmaD; if (!signed) { delete img.firmaA; delete img.firmaB; delete img.firmaD; }
   const bytes = await CID.build(PDFLib, tpl, d, img);
   return new File([bytes], `CID_${(d.data || '').replace(/\//g, '-') || 'bozza'}_${signed ? 'firmato' : 'da_firmare'}.pdf`, { type: 'application/pdf' });
 }
@@ -216,8 +223,8 @@ const STEPS = [
     el('h2', {}, 'Proprietario (se diverso)'), ...fields(`x${v}_prop_`, [['nome','Nome / denominazione'],['indirizzo','Indirizzo'],['cap','CAP'],['prov','Provincia'],['nascita','Luogo e data di nascita'],['cf','CF / P.IVA']]),
     ...[1,2].flatMap(i => { const p = `x${v}_fer${i}_`, r = ['conducente','passeggero','pedone']; return [el('h2', {}, 'Ferito ' + i), el('div', { class: 'row' }, ...r.map(k => toggle(p + k, k, r.filter(o => o !== k).map(o => p + o)))), ...fields(p, [['nome','Nome e cognome'],['indirizzo','Indirizzo'],['nascita','Luogo e data di nascita'],['cf','Codice fiscale']]), yesno(`x${v}_fer${i}`, 'Ricovero al Pronto Soccorso?'), ...fields(p, [['ps','Nome Pronto Soccorso'],['comune','Comune']])]; }))),
   card('Dichiarazioni', field('d_descrizione', 'Descrizione del sinistro', true), field('d_altro', 'Altre cose danneggiate', true), ...fields('d_', [['danni','Ho subito danni materiali?'],['lesioni','Lesioni?'],['risarcimento','Intendo chiedere risarcimento?'],['datadenuncia','Data della denuncia']]))]],
-['Anteprima', () => [missingCard(), previewCard()]],
-['Firme e PDF', () => [missingCard(), card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
+['Anteprima', () => [missingCard(), pagineCard(), previewCard()]],
+['Firme e PDF', () => [missingCard(), pagineCard(), card('', el('small', {}, 'Controllate i dati prima di firmare. Ogni modifica successiva annulla le firme. La firma sul display potrebbe non essere accettata dalla compagnia: nel dubbio stampate e firmate a penna.')),
   signature('firmaA', 'Firma conducente A'), signature('firmaB', 'Firma conducente B'), signature('firmaD', 'Firma denuncia (retro, solo A)'),
   pdfBlock(true, 'PDF con firme', 'Con le firme fatte sul display. Campi ancora modificabili.'), pdfBlock(false, 'PDF da stampare', 'Riquadri firma vuoti, per firmare a penna.'),
   card('', el('button', { onclick: () => { if (confirm('Cancellare questo incidente? Restano il profilo e i tuoi documenti (A).')) { docs = docs.filter(d => d.v === 'A'); saveDocs(); S = blank(); Object.assign(S.d, store.get('cid-profilo') || {}); save(); step = 0; render(); } } }, '🗑️ Nuovo incidente'))]],
