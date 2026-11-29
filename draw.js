@@ -15,18 +15,25 @@ function freccia(x, da, a, colore, spessore, punta) {
 /* ---- punto d'urto ---- */
 const sil = new Image(); sil.src = 'sagome.png';
 // finestre di zoom nel sistema 591x294 delle tre sagome
+const SIL_H = 342;
+function creaImpatto(v) {
+  const p = S.impact[v]; if (!p) return delete S.img['impact' + v];
+  const o = el('canvas', { width: 1182, height: SIL_H * 2 }), y = o.getContext('2d'); y.scale(2, 2); freccia(y, [p[2], p[3]], [p[0], p[1]], '#d00', 6, 24); S.img['impact' + v] = o.toDataURL();
+}
+// frecce salvate con le sagome precedenti (più basse)
+function aggiornaImpatti() { for (const v of ['A','B']) { const p = S.impact[v]; if (p && p[4] !== 2) { p[1] += 48; p[3] += 48; p[4] = 2; creaImpatto(v); save(); } } }
 const ZOOM = { auto: [150, 216], moto: [15, 190], furgone: [330, 216], tutti: [0, 591] }, vista = { A: 'auto', B: 'auto' };
 function impact(v) {
   const c = el('canvas'), x = c.getContext('2d');
-  // S.impact[v] = [punta x, punta y, coda x, coda y]
-  const draw = () => { const [x0, w] = ZOOM[vista[v]]; c.width = w * 4; c.height = 294 * 4; x.setTransform(4, 0, 0, 4, -x0 * 4, 0); x.clearRect(x0, 0, w, 294); if (sil.complete) x.drawImage(sil, 0, 0, 591, 294);
+  // S.impact[v] = [punta x, punta y, coda x, coda y, versione sagome]
+  const draw = () => { const [x0, w] = ZOOM[vista[v]]; c.width = w * 4; c.height = SIL_H * 4; x.setTransform(4, 0, 0, 4, -x0 * 4, 0); x.clearRect(x0, 0, w, SIL_H); if (sil.complete) x.drawImage(sil, 0, 0, 591, SIL_H);
     const p = S.impact[v]; if (p) freccia(x, [p[2], p[3]], [p[0], p[1]], '#d00', 6, 24); };
-  const commit = () => { const p = S.impact[v]; if (p) { const o = el('canvas', { width: 1182, height: 588 }), y = o.getContext('2d'); y.scale(2, 2); freccia(y, [p[2], p[3]], [p[0], p[1]], '#d00', 6, 24); S.img['impact' + v] = o.toDataURL(); } else delete S.img['impact' + v]; draw(); changed(); };
-  const toLocal = p => { const [x0, w] = ZOOM[vista[v]]; return [x0 + p[0] * w / c.width, p[1] * 294 / c.height]; };
+  const commit = () => { creaImpatto(v); draw(); changed(); };
+  const toLocal = p => { const [x0, w] = ZOOM[vista[v]]; return [x0 + p[0] * w / c.width, p[1] * SIL_H / c.height]; };
   let start, moved;
   pointer(c, p => { start = toLocal(p); moved = false;
-    return () => { if (!moved) { const q = S.impact[v], dx = q ? q[2] - q[0] : -60, dy = q ? q[3] - q[1] : 0; S.impact[v] = [start[0], start[1], start[0] + dx, start[1] + dy]; } commit(); }; },
-    p => { const q = toLocal(p); if (moved || Math.hypot(q[0] - start[0], q[1] - start[1]) > 8) { moved = true; S.impact[v] = [q[0], q[1], start[0], start[1]]; draw(); } });
+    return () => { if (!moved) { const q = S.impact[v], dx = q ? q[2] - q[0] : -60, dy = q ? q[3] - q[1] : 0; S.impact[v] = [start[0], start[1], start[0] + dx, start[1] + dy, 2]; } commit(); }; },
+    p => { const q = toLocal(p); if (moved || Math.hypot(q[0] - start[0], q[1] - start[1]) > 8) { moved = true; S.impact[v] = [q[0], q[1], start[0], start[1], 2]; draw(); } });
   const ruota = g => { const p = S.impact[v]; if (!p) return alert('Prima tocca il punto d’urto'); const r = g * Math.PI / 180, dx = p[2] - p[0], dy = p[3] - p[1];
     p[2] = p[0] + dx * Math.cos(r) - dy * Math.sin(r); p[3] = p[1] + dx * Math.sin(r) + dy * Math.cos(r); commit(); };
   const tabs = el('div', { class: 'row' }, ...Object.keys(ZOOM).map(n => el('button', { class: n === vista[v] ? 'on' : '', onclick: e => { vista[v] = n; [...tabs.children].forEach(b => b.className = ''); e.target.className = 'on'; draw(); } }, n)));

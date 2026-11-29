@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.14.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.15.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -75,7 +75,7 @@ function parseBackup(text) {
   const strings = (o, ok = () => true) => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([, v]) => (typeof v === 'string' && ok(v)) || v === true));
   const s = blank(), i = j.incidente, num = Number.isFinite, pt = p => Array.isArray(p) && num(p[0]) && num(p[1]);
   s.d = strings(i.d); s.img = strings(i.img, v => v.startsWith?.('data:image/png;base64,'));
-  for (const v of ['A', 'B']) { const p = i.impact?.[v]; if (Array.isArray(p) && p.length === 4 && p.every(num)) s.impact[v] = p; const c = i.sketch?.cars?.[v]; if (c && num(c.x) && num(c.y) && num(c.a)) s.sketch.cars[v] = { x: c.x, y: c.y, a: c.a, m: MEZZI.includes(c.m) ? c.m : 'auto' }; }
+  for (const v of ['A', 'B']) { const p = i.impact?.[v]; if (Array.isArray(p) && (p.length === 4 || p.length === 5) && p.every(num)) s.impact[v] = p; const c = i.sketch?.cars?.[v]; if (c && num(c.x) && num(c.y) && num(c.a)) s.sketch.cars[v] = { x: c.x, y: c.y, a: c.a, m: MEZZI.includes(c.m) ? c.m : 'auto' }; }
   const k = i.sketch || {}; if (typeof k.road === 'string') s.sketch.road = k.road;
   if (Array.isArray(k.lines)) s.sketch.lines = k.lines.filter(l => Array.isArray(l) && l.every(pt));
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
@@ -109,7 +109,7 @@ function backupCard() {
   const input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
   input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
     try { const b = parseBackup(await f.text()); if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
-      S = b.incidente; save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); docs = b.documenti; await saveDocs(); applySfondo(); render(); alert('Dati ripristinati');
+      S = b.incidente; aggiornaImpatti(); save(); if (b.profilo) store.set('cid-profilo', b.profilo); store.set('cid-sfondo', b.sfondo); store.set('cid-tema', b.tema); docs = b.documenti; await saveDocs(); applySfondo(); render(); alert('Dati ripristinati');
     } catch (e) { alert('Ripristino non riuscito: ' + e.message); } };
   return card('💾 Salva / ripristina (JSON)', el('small', {}, 'Contiene dati personali, foto dei documenti, grafico, firme, profilo e sfondo: condividilo solo con chi vuoi.'),
     el('div', { class: 'row' }, el('button', { class: 'pri', onclick: () => {

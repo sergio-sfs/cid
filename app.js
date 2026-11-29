@@ -156,9 +156,11 @@ function missingCard() {
 }
 function previewCard() {
   const out = el('div'), say = el('small');
-  return card('👁️ Anteprima modulo', el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
+  const btn = el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
     try { const pages = await toImages(await makePdf(true), 4); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
-    catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Mostra anteprima'), say, out);
+    catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Aggiorna anteprima');
+  setTimeout(() => btn.isConnected && btn.click(), 50);
+  return card('👁️ Anteprima modulo', btn, say, out);
 }
 
 function signature(key, title) {
@@ -241,6 +243,7 @@ $('#prev').onclick = () => { if (step) { step--; render(true); } };
 $('#next').onclick = () => { if (step < STEPS.length - 1) { step++; render(true); } };
 $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
+aggiornaImpatti();
 try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
 { const prima = JSON.stringify(S.d); completa('A'); completa('B'); stati(); if (prima !== JSON.stringify(S.d)) { changed(); render(); } }
