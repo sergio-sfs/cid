@@ -6,7 +6,7 @@ let S = store.get('cid') || blank(), step = 0;
 if (!store.get('cid')) Object.assign(S.d, store.get('cid-profilo') || {});
 const save = () => store.set('cid', S);
 // ogni modifica annulla le firme
-function changed() { if (S.img.firmaA || S.img.firmaB || S.img.firmaD) { delete S.img.firmaA; delete S.img.firmaB; delete S.img.firmaD; alert('Dati modificati: le firme sono state annullate.'); } save(); }
+function changed() { stati(); if (S.img.firmaA || S.img.firmaB || S.img.firmaD) { delete S.img.firmaA; delete S.img.firmaB; delete S.img.firmaD; alert('Dati modificati: le firme sono state annullate.'); } save(); }
 const set = (k, v) => { if (v) S.d[k] = v; else delete S.d[k]; changed(); };
 
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) k.startsWith('on') ? e[k] = attrs[k] : e.setAttribute(k, attrs[k]); e.append(...kids.filter(x => x != null)); return e; };
@@ -107,6 +107,15 @@ function vehicle(v) {
 }
 const pick = (v, d = S.d) => Object.fromEntries(ALL.map(([k]) => [k, d[v + '_' + k]]).filter(x => x[1]));
 
+/* Stato ricavato dalla sigla di provincia presente nell'indirizzo */
+const PROVINCE = new Set('AG AL AN AO AP AQ AR AT AV BA BG BI BL BN BO BR BS BT BZ CA CB CE CH CL CN CO CR CS CT CZ EN FC FE FG FI FM FR GE GO GR IM IS KR LC LE LI LO LT LU MB MC ME MI MN MO MS MT NA NO NU OR PA PC PD PE PG PI PN PO PR PT PU PV PZ RA RC RE RG RI RM RN RO SA SI SO SP SR SS SU SV TA TE TN TO TP TR TS TV UD VA VB VC VE VI VR VT VV CI VS OG OT'.split(' '));
+const inItalia = s => { const m = (s || '').trim().toUpperCase().match(/\(([A-Z]{2})\)|(?:\d{5}\s+\D+?|,)\s*\b([A-Z]{2})$/); return !!m && PROVINCE.has(m[1] || m[2]); };
+function stati() {
+  for (const v of ['A','B']) for (const [da, a] of [[['indirizzo'], 'stato'], [['c_indirizzo','c_indirizzo2'], 'c_stato'], [['ag_indirizzo','ag_indirizzo2'], 'ag_stato']]) {
+    const key = v + '_' + a; if (S.d[key] || !da.some(k => inItalia(S.d[v + '_' + k]))) continue;
+    S.d[key] = 'ITALIA'; document.querySelectorAll(`[data-f="${key}"]`).forEach(i => i.value = 'ITALIA');
+  }
+}
 /* completamento e scadenze */
 function completa(v) {
   let n = 0; const get = k => S.d[v + '_' + k], put = (k, val) => { if (val && !get(k)) { S.d[v + '_' + k] = val; n++; } };
@@ -147,7 +156,7 @@ function missingCard() {
 }
 function previewCard() {
   const out = el('div'), say = el('small');
-  return card('👁️ Anteprima modulo', el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
+  return card('👁️ Anteprima modulo', el('small', {}, pagineVuote().length ? 'Pagine senza dati, barrate: ' + pagineVuote().map(p => p + 1).join(' e ') + '. ' : ''), el('button', { class: 'pri', onclick: async e => { e.target.disabled = true; say.textContent = 'Preparo l’anteprima…';
     try { const pages = await toImages(await makePdf(true), 3); out.replaceChildren(...pages.map((b, n) => el('img', { src: URL.createObjectURL(b), alt: 'Pagina ' + (n + 1), style: 'width:100%;margin-top:8px;border:1px solid var(--line)' }))); say.textContent = 'Usa due dita per ingrandire.'; }
     catch (x) { say.textContent = 'Anteprima non riuscita: ' + x.message; } e.target.disabled = false; } }, 'Mostra anteprima'), say, out);
 }
@@ -205,13 +214,20 @@ function signature(key, title) {
   return card(title, c, el('button', { onclick: () => { x.clearRect(0, 0, 600, 260); delete S.img[key]; save(); } }, 'Cancella'));
 }
 
+// pagina 2 (denuncia) e 3 (altre informazioni) senza dati inseriti
+function pagineVuote() {
+  const keys = Object.keys(S.d).filter(k => S.d[k]);
+  return [[1, keys.some(k => k.startsWith('d_')) || !!S.img.firmaD], [2, keys.some(k => /^x[_AB]/.test(k))]].filter(([, usata]) => !usata).map(([p]) => p);
+}
 let tpl;
 async function makePdf(signed, print) {
   tpl ||= await (await fetch('modulo.pdf')).arrayBuffer();
   const d = { ...S.d };
   for (const v of ['A','B']) { const n = CIRC.filter((_, i) => d[`${v}_circ${i + 1}`]).length; if (n) d[v + '_ncirc'] = String(n); d[`x${v}_targa`] ||= d[v + '_targa']; }
-  d.d_localita ||= d.luogo; d.d_data ||= d.data;
-  const img = { ...S.img }; if (!signed) { delete img.firmaA; delete img.firmaB; delete img.firmaD; }
+  const barra = pagineVuote();
+  if (!barra.includes(1)) { d.d_localita ||= d.luogo; d.d_data ||= d.data; }
+  if (barra.includes(2)) for (const v of ['A','B']) delete d[`x${v}_targa`];
+  const img = { ...S.img, barra }; if (!signed) { delete img.firmaA; delete img.firmaB; delete img.firmaD; }
   const bytes = await CID.build(PDFLib, tpl, d, img);
   return new File([bytes], `CID_${(d.data || '').replace(/\//g, '-') || 'bozza'}_${signed ? 'firmato' : 'da_firmare'}.pdf`, { type: 'application/pdf' });
 }
@@ -230,9 +246,9 @@ const STEPS = [
   card('Testimoni', field('testimoni1', 'Cognome, nome, indirizzo, telefono'), field('testimoni2', 'Altro testimone'))]; }],
 ['Io (A)', () => [card('I miei dati', el('small', {}, 'Compilali con calma, poi salvali: restano solo su questo telefono.'), el('div', { class: 'row' },
   el('button', { class: 'pri', onclick: () => { store.set('cid-profilo', Object.fromEntries(Object.entries(pick('A')).map(([k, v]) => ['A_' + k, v]))); alert('Profilo salvato'); } }, '💾 Salva profilo'),
-  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), scanner('A'), summary('A'), ...vehicle('A'),
+  el('button', { onclick: () => { Object.assign(S.d, store.get('cid-profilo') || {}); changed(); render(); } }, 'Ricarica'))), scanner('A'), vehicleFile('A'), summary('A'), ...vehicle('A'),
   (() => { const box = el('div', { id: 'qr' }); return card('Passa i miei dati con QR', el('button', { onclick: () => { try { qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s)); const q = qrcode(0, 'L'); q.addData(JSON.stringify({ cid: 1, v: pick('A') })); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); } catch { box.textContent = 'Troppi dati per un QR'; } } }, 'Mostra il mio QR'), box); })()]],
-['Altro (B)', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), summary('B'), ...vehicle('B')]],
+['Altro (B)', () => [card('Ha l’app?', fileBtn('📷 Fotografa il suo QR', async f => { try { const j = JSON.parse(await Scan.qr(f)); if (j.cid !== 1) throw 0; for (const [k] of ALL) { delete S.d['B_' + k]; if (typeof j.v[k] === 'string') S.d['B_' + k] = j.v[k]; } changed(); render(); alert('Dati importati: verificali.'); } catch { alert('QR non riconosciuto'); } })), scanner('B'), vehicleFile('B'), summary('B'), ...vehicle('B')]],
 ['Circostanze', () => [card('12. Circostanze', el('div', { class: 'circ' }, el('b', {}, 'A'), el('span'), el('b', {}, 'B')), ...CIRC.map((t, i) => el('div', { class: 'circ' }, toggle('A_circ' + (i + 1), String(i + 1)), el('span', {}, t), toggle('B_circ' + (i + 1), String(i + 1)))))]],
 ['Urto', () => [...['A','B'].flatMap(v => [impact(v), card('Danni visibili ' + v, ...fields(v + '_', [['danni1','Danni'],['danni2','Danni (segue)']]), field(v + '_osservazioni', '14. Osservazioni ' + v + ' (breve; usa il 🎤 della tastiera)'))])]],
 ['Grafico', () => [sketch()]],
@@ -266,7 +282,7 @@ $('#ver').textContent = 'CID facile · v' + APP_VERSION;
 applySfondo();
 try { step = Math.min(STEPS.length - 1, +sessionStorage.getItem('cid-step') || 0); sessionStorage.removeItem('cid-step'); } catch {}
 render(true);
-if (completa('A') + completa('B')) { changed(); render(); }
+{ const prima = JSON.stringify(S.d); completa('A'); completa('B'); stati(); if (prima !== JSON.stringify(S.d)) { changed(); render(); } }
 loadDocs().then(() => render());
 // aggiornamento automatico: ricarica appena la nuova versione è pronta
 if ('serviceWorker' in navigator) {

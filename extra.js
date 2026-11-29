@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.11.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.12.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -83,6 +83,24 @@ function parseBackup(text) {
   const documenti = compatta((Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
     .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro', 'completo'].includes(d.lato) ? d.lato : '', pagina: Number(d.pagina) || 0, img: d.img, values: strings(d.values), text: String(d.text || ''), testo: String(d.testo || ''), altre: (Array.isArray(d.altre) ? d.altre : []).filter(x => typeof x === 'string' && x.startsWith('data:image/jpeg;base64,')), testi: (Array.isArray(d.testi) ? d.testi : []).map(String) })));
   return { documenti, incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
+}
+// salva o carica i soli dati di un veicolo (contraente, veicolo, assicurazione, conducente)
+const chiaviVeicolo = () => [...ALL.map(a => a[0]), 'kasko_si', 'kasko_no'];
+function vehicleFile(v) {
+  const out = el('div'), input = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
+  input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (j?.app !== 'cid' || j.tipo !== 'veicolo' || !isObj(j.dati)) throw new Error('non è un file di dati veicolo');
+      if (!confirm(`Sostituire tutti i dati del veicolo ${v} con quelli del file?`)) return;
+      for (const k of chiaviVeicolo()) { delete S.d[v + '_' + k]; const x = j.dati[k]; if ((typeof x === 'string' && x) || x === true) S.d[v + '_' + k] = x; }
+      changed(); render(); alert('Dati del veicolo ' + v + ' caricati');
+    } catch (e) { alert('Caricamento non riuscito: ' + e.message); } };
+  return card('🚗 File dati veicolo ' + v, el('small', {}, 'Solo i dati, senza allegati. Un file salvato può essere caricato in A o in B.'), el('div', { class: 'row' },
+    el('button', { onclick: () => {
+      const dati = Object.fromEntries(chiaviVeicolo().map(k => [k, S.d[v + '_' + k]]).filter(x => x[1]));
+      if (!Object.keys(dati).length) return alert('Nessun dato da salvare');
+      const nome = (dati.targa || dati.cognome || v).replace(/[^A-Za-z0-9]/g, '');
+      out.replaceChildren(fileActions(new File([JSON.stringify({ app: 'cid', tipo: 'veicolo', versione: APP_VERSION, dati })], `CID_veicolo_${v}_${nome}.json`, { type: 'application/json' })));
+    } }, '💾 Salva dati ' + v), el('label', { class: 'btn' }, '📂 Carica in ' + v, input)), out);
 }
 function backupCard() {
   const out = el('div');

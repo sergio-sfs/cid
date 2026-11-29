@@ -56,6 +56,7 @@ async function build(PDFLib, template, data = {}, images = {}) {
   const box = (x, y, w, h) => ({ x: x * K, y: H - (y + h) * K, width: w * K, height: h * K });
   const img = async (key, p, x, y, w, h) => { if (!images[key]) return; const im = await doc.embedPng(images[key]); const b = box(x, y, w, h), s = im.scaleToFit(b.width, b.height);
     pages[p].drawImage(im, { x: b.x + (b.width - s.width) / 2, y: b.y + (b.height - s.height) / 2, width: s.width, height: s.height }); };
+  for (const p of images.barra || []) { const { width, height } = pages[p].getSize(); pages[p].drawLine({ start: { x: 25, y: 25 }, end: { x: width - 25, y: height - 25 }, thickness: 2, color: rgb(0, 0, 0) }); }
   await img('impactA',0,29,1030,197,98); await img('impactB',0,678,1030,197,98); await img('grafico',0,238,1029,430,149);
   await img('firmaA',0,368,1198,83,42); await img('firmaB',0,457,1198,81,42); await img('firmaD',1,525,1166,340,32);
   for (const [p, n, x0, x1, y, h] of T) {
