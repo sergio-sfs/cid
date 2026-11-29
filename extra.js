@@ -1,5 +1,5 @@
 // Versione, sfondo, condivisione, backup JSON
-const APP_VERSION = '1.3.0'; // aggiornare insieme a V in sw.js
+const APP_VERSION = '1.4.0'; // aggiornare insieme a V in sw.js
 // foto dei documenti: in IndexedDB, restano solo sul telefono
 let docs = [];
 const idb = (mode, fn) => new Promise((ok, ko) => { const o = indexedDB.open('cid', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => ko(o.error);
@@ -36,7 +36,7 @@ function parseBackup(text) {
   if (Array.isArray(k.texts)) s.sketch.texts = k.texts.filter(t => typeof t?.t === 'string' && num(t.x) && num(t.y));
   s.sketch.used = !!k.used;
   const documenti = (Array.isArray(j.documenti) ? j.documenti : []).filter(d => ['A', 'B'].includes(d?.v) && typeof d.img === 'string' && d.img.startsWith('data:image/jpeg;base64,'))
-    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), img: d.img, values: strings(d.values), text: String(d.text || '') }));
+    .map((d, n) => ({ id: Number(d.id) || n, v: d.v, type: String(d.type), lato: ['fronte', 'retro'].includes(d.lato) ? d.lato : '', img: d.img, values: strings(d.values), text: String(d.text || '') }));
   return { documenti, incidente: s, profilo: isObj(j.profilo) ? strings(j.profilo) : null, sfondo: typeof j.sfondo === 'string' ? j.sfondo : '', tema: ['chiaro', 'scuro'].includes(j.tema) ? j.tema : 'auto' };
 }
 function backupCard() {

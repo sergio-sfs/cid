@@ -37,17 +37,18 @@ function gps(status) {
   }, () => { status.textContent = 'Posizione non disponibile: scrivila a mano.'; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
-const DOCS = [['patente','Patente'],['cie','Carta identità (retro)'],['tessera','Tessera sanitaria (barre)'],['libretto','Libretto'],['assicurazione','Assicurazione']];
+const DOCS = [['patente','Patente'],['cie','Carta identità'],['tessera','Tessera sanitaria'],['libretto','Libretto'],['assicurazione','Assicurazione']];
 const scanStatus = {};
 function scanner(v) {
   const status = el('small', { id: 'st' + v }, scanStatus[v] || '');
   const say = t => { scanStatus[v] = t; const e = $('#st' + v); if (e) e.textContent = t; };
-  const run = type => async file => {
+  const run = (type, lato) => async file => {
     let doc;
     try {
       say('Carico la foto…');
-      doc = { id: Date.now(), v, type, img: (await Scan.load(file, 1400)).toDataURL('image/jpeg', .8), values: {}, text: '' };
+      doc = { id: Date.now(), v, type, lato, img: (await Scan.load(file, 1400)).toDataURL('image/jpeg', .8), values: {}, text: '' };
       docs.push(doc); await saveDocs(); say('Foto salvata. Lettura in corso…'); render();
+      if (type === 'patente' && lato === 'retro') { say('Retro patente salvato.'); render(); return; }
       const r = await Scan.read(type, file, p => say(`Lettura ${Math.round(p * 100)}%`));
       if (!docs.includes(doc)) return;
       Object.assign(doc, { values: r.values, text: r.text });
@@ -59,14 +60,14 @@ function scanner(v) {
     } catch (e) { say((doc ? 'Foto salvata, ma errore di lettura: ' : 'Foto non caricata: ') + (e.message || e)); render(); }
   };
   const list = docs.filter(d => d.v === v).map(d => {
-    const name = DOCS.find(x => x[0] === d.type)?.[1] || 'Documento';
+    const name = (DOCS.find(x => x[0] === d.type)?.[1] || 'Documento') + (d.lato ? ' – ' + d.lato : '');
     const rows = Object.entries(d.values).flatMap(([k, read]) => { const key = v + '_' + k, label = ALL.find(x => x[0] === k)?.[1]; if (!label) return [];
       return [field(key, label), S.d[key] !== read ? el('button', { onclick: () => { set(key, read); render(); } }, 'Usa il valore letto: ' + read) : null]; });
     return el('details', { open: '' }, el('summary', {}, name), el('img', { src: d.img, alt: name, style: 'width:100%;border-radius:8px' }), ...rows,
       d.text ? el('details', {}, el('summary', {}, 'Testo letto'), el('textarea', { rows: 6 }, d.text)) : null,
       el('button', { onclick: async () => { if (!confirm('Eliminare la foto? I dati nei campi restano.')) return; docs.splice(docs.indexOf(d), 1); await saveDocs(); render(); } }, '🗑️ Elimina foto'));
   });
-  return card('📷 Documenti ' + v, el('div', { class: 'row' }, ...DOCS.map(([t, l]) => fileBtn(l, run(t)))), status, ...list);
+  return card('📷 Documenti ' + v, ...DOCS.map(([t, l]) => el('div', {}, el('label', {}, l), el('div', { class: 'row' }, ...['fronte','retro'].map(s => fileBtn((docs.some(d => d.v === v && d.type === t && d.lato === s) ? '✅ ' : '📷 ') + s[0].toUpperCase() + s.slice(1), run(t, s)))))), status, ...list);
 }
 function summary(v) {
   const r = ALL.filter(([k]) => S.d[v + '_' + k]);

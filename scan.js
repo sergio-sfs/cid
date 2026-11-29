@@ -40,6 +40,8 @@ function parse(type, text) {
       r.c_nascita = `${l.slice(4, 6)}/${l.slice(2, 4)}/${yy}`;
       const n = (m[i + 1] || '').split('<<'); if (n.length > 1) { r.c_cognome = n[0].replace(/</g, ' ').trim(); r.c_nome = n[1].replace(/</g, ' ').trim(); } }
     r.c_cf = cf;
+    const a = lines.findIndex(l => /RESIDENZA|RESIDENCE/.test(l));
+    if (a >= 0 && lines[a + 1] && !/<|CODICE|FISCAL/.test(lines[a + 1])) r.c_indirizzo = lines[a + 1];
   } else if (type === 'libretto') {
     r.targa = U.match(/\b[A-HJ-NPR-TV-Z]{2} ?\d{3} ?[A-HJ-NPR-TV-Z]{2}\b/)?.[0].replace(/ /g, '');
     const marca = after(/\(?D[.,]\s?1\)?\s+(.+)/), mod = after(/\(?D[.,]\s?3\)?\s+(.+)/);
